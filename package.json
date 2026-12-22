@@ -6,7 +6,7 @@
   "private": true,
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.11.0"
   },
   "keywords": [
     "easyeda",
@@ -15,6 +15,12 @@
     "multi-model",
     "eda-cli"
   ],
-  "scripts": {},
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "check": "for f in src/*.js tests/*.js tests/helpers/*.js; do node --check \"$f\" || exit 1; done",
+    "detect": "node src/main.js detect",
+    "simulate": "node src/main.js run --case all --provider simulated --simulate",
+    "matrix": "node src/main.js matrix"
+  },
   "dependencies": {}
 }
