@@ -1,0 +1,20 @@
+{
+  "name": "jlc-eda-agent-orchestrator",
+  "version": "0.1.0",
+  "description": "嘉立创EDA AI生态热身赛 · AI Agent 赛道：多模型硬件设计编排 Agent",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "easyeda",
+    "jlc-eda",
+    "ai-agent",
+    "multi-model",
+    "eda-cli"
+  ],
+  "scripts": {},
+  "dependencies": {}
+}
