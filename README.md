@@ -2,11 +2,11 @@
 
 > 参赛话题：`#嘉立创EDA AI生态热身赛`
 
-**赛事**：嘉立创EDA AI驱动硬件开发工具生态热身赛
-**赛道**：AI Agent 赛道（独立 Agent / Agent Skill / Workflow，多模型验证）
-**当前阶段**：M0 立项（2026-12-23）——本文所列功能为立项目标，实现状态见 [开发路线](#开发路线与记录)
+**赛事**：嘉立创EDA AI驱动硬件开发工具生态热身赛（2026-12-03 ~ 2027-02-12）
+**赛道**：AI Agent 赛道（独立 Agent / Workflow，多模型验证）
+**当前阶段**：M1–M3 实现完成（2026-12-23）；M4 真实 EDA/模型实测与演示视频待前置环境就绪
 
-以嘉立创 EDA CLI 与 `.eprj3` 工程文件为起点，用一个 Node.js 编排器把**同一组标准化硬件设计任务**派发给多家大模型，驱动官方 `easyeda-cli-skill` 完成真实的 EDA 操作，自动采集可核验证据，产出多模型兼容性矩阵与对比报告。
+以嘉立创 EDA CLI 与 `.eprj3` 工程文件为起点，用一个**零第三方依赖**的 Node.js 编排 Agent，驱动官方 `easyeda-cli-skill` 完成「环境发现 → 工程导出 → 自然语言生成电路 → 增量改版」闭环，自动留存可复现证据并生成严格合规的多模型兼容性矩阵。
 
 ---
 
@@ -15,76 +15,122 @@
 硬件设计 Agent 正在快速涌现，但存在一个实际空白：**缺少统一、可复现的验证手段**来判断「某个模型在嘉立创 EDA CLI 上到底能可靠完成哪些硬件设计任务」。
 
 - 开发者凭感觉选模型，换模型后失败原因难以定位；
--「支持某模型」的说法往往没有命令日志、产物文件和验收断言支撑；
-- 赛事要求以同一作品版本、同一组测试样例实测多家厂商，按通过厂商数计兼容性加分，需要严谨的证据链。
+- 「支持某模型」的说法往往没有命令日志、产物文件和验收断言支撑；
+- 赛事要求以同一作品版本、同一组测试样例实测多家厂商，按实测通过厂商数计兼容性加分，需要严谨证据链。
 
-本项目的目标是把「模型能力 × EDA CLI 任务」变成一份**可运行、可复现、可审计的矩阵**。
+本项目的目标是把「模型能力 × EDA CLI 任务」变成一份**可运行、可复现、可审计的矩阵**，且整个过程真实经过本机 CLI 与磁盘产物，不用预设假结果代替运行。
 
-## 二、核心设计
+---
+
+## 二、架构与代码结构
 
 ```mermaid
 flowchart LR
-  A[标准化任务集<br/>T01-T04] --> B[Model Adapter<br/>OpenAI 兼容 API]
-  B --> C[Agent Runner<br/>注入 easyeda-cli-skill]
-  C --> D[JLCEDA Pro 桌面客户端<br/>内置 CLI]
-  D --> E[Evidence Collector<br/>命令/日志/产物 SHA-256]
-  E --> F[Verifier<br/>逐项断言验收表]
-  F --> G[多模型兼容性矩阵<br/>REPORT.md / matrix.json]
+  A[标准化任务集<br/>T01-T04] --> B[Agent Loop<br/>受限自主 + 工具白名单]
+  B --> C[Model Adapter<br/>OpenAI 兼容协议]
+  B --> D[CLI Bridge<br/>官方检测器 + --help 动态发现]
+  D --> E[JLCEDA Pro 桌面客户端<br/>内置 CLI / .eprj3]
+  E --> F[Evidence Collector<br/>trace + 产物 SHA-256]
+  F --> G[Verifier → Matrix<br/>matrix.json / REPORT.md]
 ```
 
-| 模块 | 职责 |
+| 文件 | 职责（单文件 ≤ 160 行） |
 |---|---|
-| Task Suite | 定义固定输入、命令序列与预期结果的硬件设计任务集，保证跨模型可比 |
-| Model Adapter | 统一封装 OpenAI 兼容 HTTP API，记录 provider / model / version / 参数 |
-| Agent Runner | 加载 `easyeda-cli-skill`，在隔离会话中调用 CLI，带白名单与超时控制 |
-| Evidence Collector | 留存 prompt、工具调用、命令输出、导出文件、SHA-256 与失败原因 |
-| Verifier | 按 [目标验收表](docs/ACCEPTANCE.md) 逐项核验，输出通过/失败依据 |
+| `src/cli.js` | 官方检测脚本定位、`<exe> --help` 命令发现、白名单执行、危险命令拦截、会话归属与清理 |
+| `src/model.js` | OpenAI 兼容 Chat Completions 适配器、API Key 环境变量注入、JSON 行动解析 |
+| `src/agent.js` | 单 Agent 循环、工具契约（detect/help/cli/read/write/finish）、上下文裁剪 |
+| `src/tasks.js` | T01–T04 固定提示词、固定输出路径与 `SUITE_HASH` |
+| `src/evidence.js` | run 目录、`trace.jsonl`、产物 SHA-256 `manifest.json`、单轮中文报告 |
+| `src/verify.js` | 逐项客观断言（退出码、信封、文件/格式、器件与网络数、锁定约束、会话清理） |
+| `src/matrix.js` | 同 `commit` + 同 `suite_hash` 校验、仅统计实测通过厂商、生成 `matrix.json` 与中文 `REPORT.md` |
+| `src/main.js` | 命令行入口：`detect` / `run` / `matrix` / `suite-hash` |
 
-**关键约束**：模型厂商的兼容性计数只针对「同一作品版本 + 同一组测试样例」且实测通过的结果；每家厂商注明模型名称与版本、测试样例、预期结果及运行命令，详见 [多模型验证记录模板](docs/MODEL-MATRIX.md)。
+**设计取舍**：不引入 LangChain / AutoGen / 向量库 / 长期记忆；单 Agent + 确定性工具层 + 磁盘证据即可闭合，零依赖让评委可在任意 Node 20+ 环境一键复现。
 
-## 三、测试案例规划（≥ 3 个可运行案例）
+---
 
-| 编号 | 案例 | 输入 | 可核验预期结果 |
-|---|---|---|---|
-| T01 | 环境探测与 CLI 能力发现 | 本机嘉立创 EDA 专业版安装信息 | 正确识别发行版/版本/可执行文件路径，从 `--help` 动态发现命令清单 |
-| T02 | `.eprj3` 工程读取与导出 | 样例工程文件 | 成功导出 netlist / BOM / Gerber，文件存在、非空、内容符合基本格式断言 |
-| T03 | 自然语言生成电路 | `Type-C 充电的 555 呼吸灯板` 等固定提示词 | 在 EDA 中生成并保存新 `.eprj3`，器件与网络数量达到任务设定下限，CLI 无报错 |
-| T04 | 增量改版（扩展） | T03 产物 + 追加需求 | 在原工程上完成变更，保留锁定约束，输出变更前后 diff 与复验结果 |
+## 三、安装与运行
 
-案例详细规格见 [tests/CASES.md](tests/CASES.md)。
+### 3.1 前置条件
 
-## 四、目标验收表
+1. Node.js ≥ 20（本机 22.23.4 已验证）；
+2. 安装[最新版嘉立创 EDA 专业版桌面客户端](https://lceda.cn/page/download)（CLI 需 v4.1.70+，推荐 v4.1.118+；浏览器版不支持 CLI）；
+3. 安装官方 [easyeda-cli-skill](https://github.com/easyeda/easyeda-cli-skill) 到 `~/.claude/skills/easyeda-cli`（或设置 `EASYEDA_SKILL_DIR`），验证：
+   ```bash
+   bash ~/.claude/skills/easyeda-cli/scripts/detect-easyeda-cli.sh --text
+   ```
+4. 真实模型验证：复制 `config/models.example.json` 为 `config/models.json`，填写实测模型版本，并通过环境变量提供 API Key（例如 `export DEEPSEEK_API_KEY=...`），**Key 不入库**。
 
-完整条目与证据位置见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)。核心目标：
+### 3.2 一键复现测试（无需 EDA 客户端与 API Key）
 
-1. 开源仓库含中文 README、立项书、目标验收表与真实连续的 Commit 记录；
-2. 至少 3 个可运行测试案例，README 写明安装、运行命令与预期结果；
-3. 每家实测通过的模型厂商均有模型名/版本、测试样例、运行命令与证据文件；
-4. 演示视频展示真实输入、操作过程、可核验结果及异常处理。
+```bash
+npm run check     # 全部源码语法检查
+npm test          # 9 项测试：T01–T04 端到端 + 安全护栏 + 矩阵口径
+npm run simulate  # 用测试替身跑 T01–T04，输出 evidence/<run-id>/
+```
 
-## 五、前置条件
+> `npm test` 与 `npm run simulate` 使用显式**测试替身**（模拟 CLI 可执行文件 + 本地 OpenAI 兼容 HTTP 服务）走与生产**完全相同**的 Agent / 工具 / 证据 / 断言代码路径，用于验证编排器正确性与可复现性。其结果在 `input.json` / `result.json` 中标记 `simulated: true`，**被矩阵生成器自动排除，绝不计入赛事多模型兼容性加分**。
 
-- 安装 [最新版嘉立创 EDA 专业版桌面客户端](https://lceda.cn/page/download)（CLI 需 v4.1.70+，推荐 v4.1.118+；浏览器版不支持 CLI）；
-- 安装官方 [easyeda-cli-skill](https://github.com/easyeda/easyeda-cli-skill)（Apache-2.0）并通过其检测脚本验证；
-- Node.js 20+；
-- 至少一家模型厂商的 API Key（通过环境变量提供，不入库）。
+### 3.3 真实 EDA + 真实模型运行
 
-> 安装与运行命令将在 M1–M2 实现后补齐，当前仓库为 M0 立项版本，不提供尚未实现的命令。
+```bash
+npm run detect                                  # 确认本机 CLI 发行版/版本/路径
+node src/main.js suite-hash                      # 输出当前样例集哈希
+node src/main.js run --case T01 --provider deepseek --config config/models.json
+node src/main.js run --case all --provider deepseek --config config/models.json --project /path/to/your.eprj3
+node src/main.js matrix                          # 生成 matrix.json 与 REPORT.md
+```
 
-## 六、开发路线与记录
+常用参数：`--case T01|T02|T03|T04|all`、`--provider <name>`、`--config <path>`、`--project <.eprj3 路径>`、`--evidence-root <path>`、`--skill-dir <path>`。
 
-| 里程碑 | 计划时间 | 内容 | 状态 |
-|---|---|---|---|
-| M0 立项 | 2026-12-23 | 确定赛道与选题，建立公开仓库，提交立项书/验收表/案例规格 | ✅ 完成 |
-| M1 CLI 桥接 | 2026-12 月底 | Node.js 侧 CLI 调用封装、会话隔离、证据采集器 | 待开始 |
-| M2 案例跑通 | 2027-01 月中 | T01–T03 可执行测试与断言，单模型端到端跑通 | 待开始 |
-| M3 多模型矩阵 | 2027-01 月底 | 多厂商 Adapter、T04 增量改版、自动矩阵与报告生成 | 待开始 |
-| M4 提交评审 | 2027-02-12 前 | 完善 README 运行说明、开发记录、演示视频与话题 | 待开始 |
+---
 
-**开发记录原则**：每次功能推进单独提交，保留从项目启动起的真实连续 Commit，不在截止前一次性上传成品。
+## 四、测试案例与预期结果（≥ 3 个可运行案例）
 
-## 七、许可与致谢
+| 编号 | 案例 | 固定输入 | 运行命令 | 可核验预期结果 |
+|---|---|---|---|---|
+| T01 | 环境探测与 CLI 能力发现 | 本机安装环境 | `node src/main.js run --case T01 --provider deepseek --config config/models.json` | `environment.json` 中 `ok=true`，发行版为 `lceda-pro`/`easyeda-pro`，版本/路径存在，动态发现命令 ≥ 3 条，无禁用命令 |
+| T02 | `.eprj3` 读取与导出 | `--project` 指定的 `.eprj3` | `node src/main.js run --case T02 --provider deepseek --config config/models.json` | `netlist.txt` / `bom.csv` / `gerber.gbr` 均存在非空且含格式标志；退出码 0、信封 `ok=true`；本轮会话全部 `--destroy` 关闭 |
+| T03 | 自然语言生成电路 | 固定提示词「做一块锂电池供电的 555 呼吸灯板，要能 Type-C 充电」 | `node src/main.js run --case T03 --provider deepseek --config config/models.json` | 新工程 `breath555.eprj3` 存在非空；网表器件 ≥ 6、网络 ≥ 4；工具调用序列与命令输出完整留存 |
+| T04 | 增量改版（扩展） | 原工程 + 「改为 5V Type-C 直接供电并保持 LED 限流约束」 | `node src/main.js run --case T04 --provider deepseek --config config/models.json` | 改版前后网表均存在且内容不同；锁定约束 `R1` 前后均存在；`diff.json` 含 `changed`/`locked` 字段 |
+
+详细规格与断言见 [tests/CASES.md](tests/CASES.md)，逐项验收依据见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)。
+
+---
+
+## 五、多模型兼容性验证口径（严格执行赛事规则）
+
+1. 使用**同一作品版本（`git commit`）**和**同一组测试样例（`suite_hash`）**验证不同厂商；矩阵生成器强制校验，版本/样例不一致的运行会被排除并列出。
+2. 只有 T01、T02、T03 全部断言 `PASS` 才计该厂商通过；T04 为扩展项；`FAIL` / `NOT_RUN` 如实保留，同一厂商只计一次。
+3. 每家实测通过厂商须在 [docs/MODEL-MATRIX.md](docs/MODEL-MATRIX.md) 注明模型名称及版本、测试样例、预期结果、运行命令与证据目录（`evidence/<run-id>/`）。
+4. 测试替身结果永远不计入矩阵；未安装客户端或未配置 API Key 时不预先声明任何厂商通过。
+
+---
+
+## 六、现有限制（如实声明）
+
+- 开发机当前**未安装嘉立创 EDA 专业版桌面客户端**，且**未配置模型 API Key**；`npm run detect` 实测返回 `ok:false`，因此真实模型兼容性矩阵当前为 `NOT_RUN`（0 家通过）。
+- 真实 `.eprj3` 导出命令与选项随客户端版本变化，Agent 每次会话均从本机 `--help` / `doc` 动态发现，不硬编码命令；若模型无法发现或执行，会如实记为 `FAIL` 并留存原始输出。
+- 演示视频（M4）待真实环境就绪后按 [docs/DEMO-SCRIPT.md](docs/DEMO-SCRIPT.md) 录制，简介须完整保留 `#嘉立创EDA AI生态热身赛`。
+
+---
+
+## 七、开发路线与真实记录
+
+| 里程碑 | 内容 | 状态 |
+|---|---|---|
+| M0 立项 | 确定赛道与选题、建立公开仓库、立项书/验收表/案例规格 | ✅ 完成（`322da26`） |
+| M1 计划与底座 | 开发计划 + CLI 桥接 + 模型适配器 + 证据采集 | ✅ 完成（见 Commit 历史） |
+| M2 闭环与案例 | Agent 循环 + 断言器 + T01–T04 可运行测试 | ✅ 完成（`npm test` 9/9 PASS） |
+| M3 矩阵与报告 | 同版本矩阵 + 中文报告 + CI + 文档同步 | ✅ 完成 |
+| M4 实测与演示 | 安装客户端与密钥、跑真实多厂商矩阵、录制演示视频 | ⏳ 待前置环境就绪（截止 2027-02-12） |
+
+完整规划见 [docs/DEVELOPMENT-PLAN.md](docs/DEVELOPMENT-PLAN.md)。
+
+---
+
+## 八、许可与致谢
 
 - 本项目代码采用 [Apache-2.0](LICENSE) 许可；
-- 运行时集成 [easyeda/easyeda-cli-skill](https://github.com/easyeda/easyeda-cli-skill)（Apache-2.0），版权归原作者所有，本项目不复制其源码，仅按官方说明安装并调用；
+- 运行时集成 [easyeda/easyeda-cli-skill](https://github.com/easyeda/easyeda-cli-skill)（Apache-2.0），版权归原作者所有，本项目不复制其源码，仅按其官方说明安装并调用；
 - 参赛作品的知识产权归创作者所有，并授权主办方按赛事须知用于宣传与成果展示。

@@ -1,0 +1,49 @@
+{
+  "$comment": "复制为 config/models.json 后填写真实模型版本与环境变量名；API Key 绝不写入本文件。version 必须与实测模型版本一致，用于赛事兼容性矩阵。",
+  "providers": [
+    {
+      "provider": "simulated",
+      "model": "sim-agent-v1",
+      "version": "1.0",
+      "baseURL": "http://127.0.0.1:0",
+      "apiKeyEnv": "",
+      "allowAnonymous": true,
+      "$comment": "仅用于 npm test 的测试替身，结果标记 simulated=true，不计入赛事矩阵"
+    },
+    {
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "version": "待实测填写",
+      "baseURL": "https://api.deepseek.com/v1",
+      "apiKeyEnv": "DEEPSEEK_API_KEY"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "version": "待实测填写",
+      "baseURL": "https://api.openai.com/v1",
+      "apiKeyEnv": "OPENAI_API_KEY"
+    },
+    {
+      "provider": "qwen",
+      "model": "qwen-plus",
+      "version": "待实测填写",
+      "baseURL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "apiKeyEnv": "DASHSCOPE_API_KEY"
+    },
+    {
+      "provider": "moonshot",
+      "model": "moonshot-v1-8k",
+      "version": "待实测填写",
+      "baseURL": "https://api.moonshot.cn/v1",
+      "apiKeyEnv": "MOONSHOT_API_KEY"
+    },
+    {
+      "provider": "zhipu",
+      "model": "glm-4-flash",
+      "version": "待实测填写",
+      "baseURL": "https://open.bigmodel.cn/api/paas/v4",
+      "apiKeyEnv": "ZHIPU_API_KEY"
+    }
+  ]
+}
