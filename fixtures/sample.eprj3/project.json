@@ -1,0 +1,5 @@
+{
+  "simulated": true,
+  "note": "测试替身工程目录，仅用于验证编排器与断言逻辑；真实 EDA 验证请通过 --project 指定由嘉立创 EDA 专业版导出的 .eprj3 工程。",
+  "format": ".eprj3"
+}
