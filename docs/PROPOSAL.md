@@ -72,10 +72,12 @@
 | 模型 API 成本与限流 | 验证厂商数受限 | 任务集轻量化、单案例超时与重试上限、失败如实记录不虚报 |
 | 51 天周期紧 | 功能裁剪压力 | 优先保证 G1–G5 闭环，T04 作为扩展项，先跑通 3 个案例 |
 | 依赖第三方 Skill 变更 | 兼容性波动 | 记录所用 skill 版本与 commit，运行日志可追溯 |
+| 坑 4「未实质接入 / 预设假结果」 | 立项或真实性审查被否决 | 测试替身显式标记并排除；M4 完成真实 `doctor` 连通、真实 CLI 会话与磁盘产物、≥1 家实测厂商，逐项见 [COMPLIANCE-6-PITFALLS.md](COMPLIANCE-6-PITFALLS.md) |
 
 ## 8. 现有限制（立项阶段如实声明）
 
 - 当前已完成零依赖 Agent 代码、4 个可运行测试案例与矩阵生成器，但**尚无真实 EDA 客户端与模型 API Key 的实测结果**；
 - 真实运行需要本机安装嘉立创 EDA 专业版桌面客户端（v4.1.70+）与模型 API Key；
 - `npm test` / `npm run simulate` 使用显式测试替身验证编排器正确性，结果标记 `simulated: true`，不计入赛事兼容性通过厂商数；
-- 多模型兼容性计数以实测通过为准，不预先声明任何厂商通过。
+- 多模型兼容性计数以实测通过为准，不预先声明任何厂商通过；
+- 赛事合规判定口径与 6 个不予立项情形的逐条自查见 [COMPLIANCE-6-PITFALLS.md](COMPLIANCE-6-PITFALLS.md) 与 [ACCEPTANCE.md](ACCEPTANCE.md) §E；方向选型推演见 [DIRECTION-SELECTION.md](DIRECTION-SELECTION.md)，不改变本立项书目标。

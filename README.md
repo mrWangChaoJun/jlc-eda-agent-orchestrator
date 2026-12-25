@@ -4,7 +4,7 @@
 
 **赛事**：嘉立创EDA AI驱动硬件开发工具生态热身赛（2026-12-03 ~ 2027-02-12）
 **赛道**：AI Agent 赛道（独立 Agent / Workflow，多模型验证）
-**当前阶段**：M1–M3 实现完成（2026-12-23）；M4 真实 EDA/模型实测与演示视频待前置环境就绪
+**当前阶段**：M1–M3 实现完成（2026-12-23）；2026-12-26 补充赛事合规与方向选型依据文档；M4 真实 EDA/模型实测与演示视频待前置环境就绪
 
 以嘉立创 EDA CLI 与 `.eprj3` 工程文件为起点，用一个**零第三方依赖**的 Node.js 编排 Agent，驱动官方 `easyeda-cli-skill` 完成「环境发现 → 工程导出 → 自然语言生成电路 → 增量改版」闭环，自动留存可复现证据并生成严格合规的多模型兼容性矩阵。
 
@@ -126,6 +126,12 @@ node src/main.js matrix                          # 生成 matrix.json 与 REPORT
 | M4 实测与演示 | 安装客户端与密钥、跑真实多厂商矩阵、录制演示视频 | ⏳ 待前置环境就绪（截止 2027-02-12） |
 
 完整规划见 [docs/DEVELOPMENT-PLAN.md](docs/DEVELOPMENT-PLAN.md)。
+
+### 赛事合规与方向选型依据（2026-12-26 补充）
+
+- [docs/COMPLIANCE-6-PITFALLS.md](docs/COMPLIANCE-6-PITFALLS.md)：灵感库「6 个不予立项情形」逐条分析，交叉核准活动主页参赛须知、作品提交要求、FAQ 与官方宣发文的判定口径，附立项前自检表。
+- [docs/DIRECTION-SELECTION.md](docs/DIRECTION-SELECTION.md)：AI Agent 赛道 13 个参考方向的选型推演，核准官方《For AI: EasyEDA Pro Command-Line Client》与 `easyeda-cli-skill` 的能力边界。**该文档为通用推演，本仓库立项目标仍以 [docs/PROPOSAL.md](docs/PROPOSAL.md) 为准，未作变更。**
+- 两份文档共同指向当前最大风险：坑 4「未实质接入嘉立创 EDA 工程」。`npm run detect` 实测 `ok:false`、真实矩阵 `NOT_RUN`；如实标注 `simulated: true` 可防「预设假结果」，但**不能替代真实接入闭环**，M4 为必须项。
 
 ---
 
