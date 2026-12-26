@@ -1,4 +1,5 @@
 import { FORBIDDEN_COMMANDS } from './cli.js';
+import { conservationCheck, provenanceBinding, REQUIRED_ARTIFACTS, CONSERVATION_VERSION } from './conservation.js';
 
 export function parseNetlist(text) {
   const nets = new Set();
@@ -81,5 +82,38 @@ export function verify({ task, evidence, agentResult, trace }) {
     add('diff_fields_valid', Array.isArray(diff?.changed) && Array.isArray(diff?.locked) && diff.locked.includes('R1'), diff ? `changed=${diff.changed.length}, locked=${diff.locked.join(',')}` : '缺少或非法 diff.json');
   }
 
-  return { pass: checks.every((c) => c.pass), checks };
+  // 门禁层（C5–C7）：不替换原有断言，只在其后追加守恒证明与来源绑定。
+  // 目的是让"写假文本 + 占位 CLI"这类可伪造 PASS 不再成立（NC-01/NC-02）。
+  const required = REQUIRED_ARTIFACTS[task.id] || [];
+  const binding = provenanceBinding({ trace, required });
+  checks.push({
+    name: 'gate_provenance_bound',
+    pass: binding.pass,
+    detail: binding.pass ? `${binding.bound.length} 项产物均绑定到 ok 工具步` : `未绑定: ${binding.unbound.join(', ')}`,
+  });
+  checks.push({
+    name: 'gate_provenance_exit_zero',
+    pass: binding.bound.every((b) => b.sources.every((s) => s.kind !== 'cli' || s.exitCode === 0)),
+    detail: `${binding.bound.flatMap((b) => b.sources).filter((s) => s.kind === 'cli').length} 条 CLI 来源退出码为 0`,
+  });
+
+  if (task.id === 'T04') {
+    const beforeText = artifact(evidence, 'before/netlist.txt');
+    const afterText = artifact(evidence, 'after/netlist.txt');
+    let gateDiff = null;
+    try { gateDiff = JSON.parse(artifact(evidence, 'diff.json')); } catch {}
+    const conservation = conservationCheck({ beforeText, afterText, diff: gateDiff });
+    for (const c of conservation.checks) checks.push(c);
+  }
+
+  return {
+    pass: checks.every((c) => c.pass),
+    checks,
+    gate: {
+      version: CONSERVATION_VERSION,
+      boundArtifacts: binding.bound.length,
+      unboundArtifacts: binding.unbound,
+      conservationApplied: task.id === 'T04',
+    },
+  };
 }

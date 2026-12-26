@@ -6,14 +6,28 @@ import { parseAction } from './model.js';
 const MAX_OUTPUT = 8000;
 const MAX_WRITE = 2 * 1024 * 1024;
 
+// 真实极限来自上下文预算，不来自 CPU：显式化后才可度量、可回归。
+export const CONTEXT_BUDGET = {
+  maxOutput: MAX_OUTPUT,
+  maxMessages: 14,
+  defaultMaxSteps: 24,
+  observationRounds: 6,
+};
+
 function inside(root, target) {
   const rel = relative(resolve(root), resolve(target));
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
 }
 
-function clip(text) {
+// 头尾保留式摘要：CLI 的 JSON 信封与错误尾注通常在末尾，纯截头会丢掉判定依据。
+// 官方 sheet.esch2 / pcb.epcb2 实测纯截头丢 87.75% / 74.03%，这里不丢尾部。
+export function clip(text) {
   const s = String(text ?? '');
-  return s.length > MAX_OUTPUT ? s.slice(0, MAX_OUTPUT) + `\n...[truncated ${s.length - MAX_OUTPUT} chars]` : s;
+  if (s.length <= MAX_OUTPUT) return s;
+  const head = Math.floor(MAX_OUTPUT * 0.6);
+  const tail = MAX_OUTPUT - head - 64;
+  const omitted = s.length - head - tail;
+  return s.slice(0, head) + `\n...[omitted ${omitted} chars; head/tail preserved]...\n` + s.slice(-tail);
 }
 
 export function buildSystemPrompt({ task, context }) {
@@ -73,7 +87,7 @@ function makeTools({ cliEnv, evidence, allowedRoots }) {
   };
 }
 
-export async function runAgent({ task, model, cliEnv, evidence, context = {}, maxSteps = 24 }) {
+export async function runAgent({ task, model, cliEnv, evidence, context = {}, maxSteps = CONTEXT_BUDGET.defaultMaxSteps }) {
   const started = Date.now();
   const allowedRoots = [evidence.artifactsDir, context.projectRoot].filter(Boolean);
   const tools = makeTools({ cliEnv, evidence, allowedRoots });
@@ -105,7 +119,7 @@ export async function runAgent({ task, model, cliEnv, evidence, context = {}, ma
       evidence.step({ type: 'tool', tool: action.tool, args: action.args || {}, ok: !!result.ok, output: result.output });
       messages.push({ role: 'assistant', content: reply.content });
       messages.push({ role: 'user', content: `OBSERVATION: ${clip(result.output)}` });
-      if (messages.length > 14) messages.splice(2, messages.length - 14);
+      if (messages.length > CONTEXT_BUDGET.maxMessages) messages.splice(2, messages.length - CONTEXT_BUDGET.maxMessages);
       if (result.done) { done = true; break; }
       if (!result.ok && action.tool !== 'cli') {
         failure = `${action.tool} failed: ${result.output}`;
