@@ -8,6 +8,13 @@
       "when": 1798375633059,
       "tag": "0000_classy_iron_patriot",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798378916965,
+      "tag": "0001_smooth_hellcat",
+      "breakpoints": true
     }
   ]
 }
