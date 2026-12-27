@@ -13,6 +13,8 @@ export interface CollectInput {
   readonly taskId: string;
   readonly netlistArtifactId: string;
   readonly sessionId?: string | undefined;
+  /** 限定原理图图页；不传则采集工程内全部图页。 */
+  readonly documentUuid?: string | undefined;
   /** 关键网络阈值：连接引脚数 >= 该值才纳入锁定范围，默认 3。 */
   readonly criticalNetMinPins?: number | undefined;
 }
@@ -22,6 +24,62 @@ export interface CollectResult {
   readonly locked: readonly { kind: string; targetRef: string }[];
   readonly skipped: readonly { kind: string; reason: string }[];
 }
+
+const POSITION_SOURCE = `
+const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
+const requestedPage = args.documentUuid;
+const deadline = Date.now() + 60000;
+while (true) {
+  const state = String(await eda.dmt_Project.getReadyState());
+  if (state === 'ready') break;
+  if (state === 'failed') throw new Error('工程加载失败');
+  if (Date.now() > deadline) throw new Error('工程未在 60s 内就绪：' + state);
+  await new Promise(function (resolve) { setTimeout(resolve, 250); });
+}
+let pages = null;
+while (true) {
+  pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
+  if (pages && pages.length > 0) break;
+  if (Date.now() > deadline) throw new Error('工程内没有原理图图页');
+  await new Promise(function (resolve) { setTimeout(resolve, 250); });
+}
+if (requestedPage) {
+  pages = pages.filter(function (page) { return page.uuid === requestedPage; });
+  if (pages.length === 0) throw new Error('指定图页不在当前工程内：' + requestedPage);
+}
+
+const positions = [];
+for (const page of pages) {
+  let tabId = null;
+  let lastError = 'openDocument 返回空 tabId';
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    tabId = await eda.dmt_EditorControl.openDocument(page.uuid);
+    if (tabId && (await eda.dmt_EditorControl.activateDocument(tabId))) {
+      if (await eda.dmt_EditorControl.waitForDocumentReady(tabId, 30000)) break;
+      lastError = '图页未在 30s 内就绪';
+    } else {
+      lastError = tabId ? '激活图页失败' : 'openDocument 返回空 tabId';
+    }
+    tabId = null;
+    await new Promise(function (resolve) { setTimeout(resolve, 500); });
+  }
+  if (!tabId) throw new Error('读取位置约束时打开图页失败：' + lastError + '，uuid=' + page.uuid);
+
+  const ids = await eda.sch_PrimitiveComponent.getAllPrimitiveId();
+  for (const id of ids || []) {
+    const comp = await eda.sch_PrimitiveComponent.get(id);
+    const designator = comp && comp.getState_Designator ? String(comp.getState_Designator() || '').trim() : '';
+    if (!comp || !designator) continue;
+    const x = comp.getState_X();
+    const y = comp.getState_Y();
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new Error('元件坐标不是有效数字：' + designator);
+    }
+    positions.push({ designator: designator, pageUuid: page.uuid, x: x, y: y });
+  }
+}
+return { positions: positions };
+`;
 
 const LAYER_SOURCE = `
 if (typeof eda === 'undefined' || !eda || !eda.pcb_Layer) throw new Error('eda.pcb_Layer 不可用');
@@ -65,8 +123,8 @@ async function readNetlist(userId: string, taskId: string, artifactId: string): 
 
 /**
  * 采集可锁定的设计约束。
- * 事实边界：板框与元件坐标没有公开读接口（仅 zoomToBoardOutline），因此本阶段只锁定
- * 封装、关键网络、铜层数三类；板框锁定留给后续有读接口时补。
+ * 网表可离线提供封装与关键网络；坐标和铜层数需要传入一个已打开该工程的编辑器会话。
+ * 板框仍没有公开读接口，因此明确记 skipped，不伪造锁定值。
  */
 export async function collectConstraints(input: CollectInput): Promise<CollectResult> {
   const { snapshot, fileName } = await readNetlist(input.userId, input.taskId, input.netlistArtifactId);
@@ -85,6 +143,32 @@ export async function collectConstraints(input: CollectInput): Promise<CollectRe
 
   if (input.sessionId) {
     try {
+      const outcome = await invokeSource({
+        sessionId: input.sessionId,
+        source: POSITION_SOURCE,
+        args: input.documentUuid ? { documentUuid: input.documentUuid } : {},
+        timeoutMs: 120_000,
+      });
+      const positions = (outcome.value as { positions?: unknown })?.positions;
+      if (!Array.isArray(positions)) throw new Error('位置采集脚本未返回 positions 数组');
+      for (const item of positions) {
+        const position = item as { designator?: unknown; pageUuid?: unknown; x?: unknown; y?: unknown };
+        if (typeof position.designator !== 'string' || typeof position.pageUuid !== 'string' ||
+            typeof position.x !== 'number' || typeof position.y !== 'number') {
+          throw new Error('位置采集结果字段不完整');
+        }
+        rows.push({
+          kind: 'position',
+          targetRef: position.designator,
+          payload: { pageUuid: position.pageUuid, x: position.x, y: position.y },
+        });
+      }
+      if (positions.length === 0) skipped.push({ kind: 'position', reason: '目标图页内没有带位号的元件' });
+    } catch (error) {
+      skipped.push({ kind: 'position', reason: error instanceof Error ? error.message : String(error) });
+    }
+
+    try {
       const outcome = await invokeSource({ sessionId: input.sessionId, source: LAYER_SOURCE, args: {}, timeoutMs: 60_000 });
       const value = outcome.value as { copperLayers?: unknown };
       if (typeof value?.copperLayers === 'number') {
@@ -96,6 +180,7 @@ export async function collectConstraints(input: CollectInput): Promise<CollectRe
       skipped.push({ kind: 'layers', reason: error instanceof Error ? error.message : String(error) });
     }
   } else {
+    skipped.push({ kind: 'position', reason: '未提供 sessionId，元件坐标未采集' });
     skipped.push({ kind: 'layers', reason: '未提供 sessionId，铜层数未采集' });
   }
 
@@ -135,6 +220,7 @@ export interface VerifyInput {
   readonly taskId: string;
   readonly netlistArtifactId: string;
   readonly sessionId?: string | undefined;
+  readonly documentUuid?: string | undefined;
 }
 
 export interface VerifyResult {
@@ -154,6 +240,23 @@ export async function verifyConstraints(input: VerifyInput): Promise<VerifyResul
   const conflicts: ConstraintConflict[] = [];
   const skipped: { kind: string; reason: string }[] = [];
   let checkedCount = 0;
+  type ComponentPosition = { designator: string; pageUuid: string; x: number; y: number };
+  let cachedPositions: readonly ComponentPosition[] | undefined;
+
+  async function loadPositions(): Promise<readonly ComponentPosition[]> {
+    if (cachedPositions) return cachedPositions;
+    if (!input.sessionId) throw new Error('未提供 sessionId');
+    const outcome = await invokeSource({
+      sessionId: input.sessionId,
+      source: POSITION_SOURCE,
+      args: input.documentUuid ? { documentUuid: input.documentUuid } : {},
+      timeoutMs: 120_000,
+    });
+    const positions = (outcome.value as { positions?: unknown })?.positions;
+    if (!Array.isArray(positions)) throw new Error('位置校验脚本未返回 positions 数组');
+    cachedPositions = positions as readonly ComponentPosition[];
+    return cachedPositions;
+  }
 
   for (const row of lockedRows) {
     if (row.kind === 'footprint') {
@@ -190,6 +293,39 @@ export async function verifyConstraints(input: VerifyInput): Promise<VerifyResul
           expected,
           actual,
           reason: `关键网络成员变化：缺失 ${missing.length} 项、新增 ${extra.length} 项`,
+        });
+      }
+      continue;
+    }
+
+    if (row.kind === 'position') {
+      if (!input.sessionId) {
+        skipped.push({ kind: row.kind, reason: `${row.targetRef}：未提供 sessionId，元件坐标未校验` });
+        continue;
+      }
+      let positions: readonly ComponentPosition[];
+      try {
+        positions = await loadPositions();
+      } catch (error) {
+        if (!skipped.some((item) => item.kind === 'position')) {
+          skipped.push({ kind: 'position', reason: error instanceof Error ? error.message : String(error) });
+        }
+        continue;
+      }
+      checkedCount += 1;
+      const actual = positions.find(
+        (item) => item.designator === row.targetRef && item.pageUuid === row.payload.pageUuid,
+      );
+      const expected = { x: row.payload.x, y: row.payload.y };
+      if (!actual) {
+        conflicts.push({ kind: row.kind, targetRef: row.targetRef, expected, actual: null, reason: '元件或所在图页已不存在' });
+      } else if (actual.x !== expected.x || actual.y !== expected.y) {
+        conflicts.push({
+          kind: row.kind,
+          targetRef: row.targetRef,
+          expected,
+          actual: { x: actual.x, y: actual.y },
+          reason: '元件坐标被改动',
         });
       }
       continue;

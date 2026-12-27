@@ -28,7 +28,12 @@ export interface ReviseResult {
   readonly sessionId: string;
   readonly netlistArtifact: ArtifactRow | null;
   readonly diff: Awaited<ReturnType<typeof diffArtifacts>> | null;
-  readonly verify: { readonly ok: boolean; readonly conflicts: readonly ConstraintConflict[] } | null;
+  readonly verify: {
+    readonly ok: boolean;
+    readonly conflicts: readonly ConstraintConflict[];
+    readonly checkedCount: number;
+    readonly skipped: readonly { readonly kind: string; readonly reason: string }[];
+  } | null;
 }
 
 const REVISE_SOURCE = `
@@ -137,7 +142,13 @@ export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
       : null;
 
     const verify = netlist.artifactRow
-      ? await verifyConstraints({ userId: input.userId, taskId: input.taskId, netlistArtifactId: netlist.artifactRow.id })
+      ? await verifyConstraints({
+          userId: input.userId,
+          taskId: input.taskId,
+          netlistArtifactId: netlist.artifactRow.id,
+          sessionId: session.sessionId,
+          ...(pageUuid ? { documentUuid: pageUuid } : {}),
+        })
       : null;
 
     return {
@@ -145,7 +156,9 @@ export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
       sessionId: session.sessionId,
       netlistArtifact: netlist.artifactRow,
       diff,
-      verify: verify ? { ok: verify.ok, conflicts: verify.conflicts } : null,
+      verify: verify
+        ? { ok: verify.ok, conflicts: verify.conflicts, checkedCount: verify.checkedCount, skipped: verify.skipped }
+        : null,
     };
   } finally {
     if (created) await closeSession(input.userId, session.sessionId).catch(() => undefined);

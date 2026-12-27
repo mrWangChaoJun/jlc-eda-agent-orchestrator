@@ -52,6 +52,7 @@ revisionRouter.post(
       taskId,
       netlistArtifactId: requiredString(body.netlistArtifactId, 'netlistArtifactId'),
       sessionId,
+      documentUuid: optionalString(body.documentUuid, 'documentUuid'),
       ...(typeof minPins === 'number' ? { criticalNetMinPins: minPins } : {}),
     });
     res.status(201).json({ ok: true, data: result });
@@ -136,6 +137,7 @@ revisionRouter.post(
       taskId,
       netlistArtifactId: requiredString(body.netlistArtifactId, 'netlistArtifactId'),
       sessionId,
+      documentUuid: optionalString(body.documentUuid, 'documentUuid'),
     });
 
     if (!result.ok) {
