@@ -7,8 +7,10 @@ import { artifactRoot, isArtifactPayload, saveArtifact } from './artifacts.js';
 import { detectExportCapabilities, describeApiClass, searchApi } from './capabilities.js';
 import { probeCliPath } from './cli.js';
 import { discoverCommands } from './discover.js';
+import { runTaskOperation } from './instrumentation.js';
 import { listOperations, runOperation } from './operations.js';
 import { closeSession, listClientSessions, openSession, requireOwnedSession, sessionRegistrySnapshot } from './session.js';
+import { getTask } from '../tasks/service.js';
 import type { EdaRunMode } from './session.js';
 
 export const edaRouter = Router();
@@ -185,6 +187,32 @@ edaRouter.post(
     const timeoutRaw = body.timeoutMs;
     if (timeoutRaw !== undefined && typeof timeoutRaw !== 'number') {
       throw new AppError(400, 'timeoutMs 必须是数字', 'INVALID_BODY');
+    }
+
+    // 带 taskId 时走证据链路：写 tool_calls、登记 artifacts；不带则保持无状态行为。
+    const taskId = readString(body, 'taskId');
+    if (taskId) {
+      await getTask(userId, taskId);
+      const recorded = await runTaskOperation(
+        { taskId },
+        {
+          sessionId,
+          operation,
+          args: body.args,
+          ...(typeof timeoutRaw === 'number' ? { timeoutMs: timeoutRaw } : {}),
+        },
+      );
+      res.json({
+        ok: true,
+        data: {
+          sessionId,
+          operation,
+          artifact: recorded.artifact,
+          artifactRow: recorded.artifactRow,
+          result: recorded.artifact ? null : recorded.value,
+        },
+      });
+      return;
     }
 
     const value = await runOperation({

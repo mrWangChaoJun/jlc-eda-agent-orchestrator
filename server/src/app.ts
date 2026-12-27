@@ -3,6 +3,7 @@ import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { artifactsRouter } from './modules/artifacts/routes.js';
 import { authRouter } from './modules/auth/routes.js';
+import { checksRouter } from './modules/checks/routes.js';
 import { edaRouter } from './modules/eda/routes.js';
 import { evidenceRouter } from './modules/evidence/routes.js';
 import { healthRouter } from './modules/health/routes.js';
@@ -32,6 +33,7 @@ export function createApp(): Express {
   app.use('/api/tasks', tasksRouter);
   app.use('/api/tasks', evidenceRouter);
   app.use('/api/tasks', artifactsRouter);
+  app.use('/api/tasks', checksRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

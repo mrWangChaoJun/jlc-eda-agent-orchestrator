@@ -4,6 +4,7 @@ import { runOperation } from './operations.js';
 import type { RunOperationInput } from './operations.js';
 import { registerArtifact } from '../artifacts/service.js';
 import { errorCodeOf, recordToolCall } from '../evidence/tool-log.js';
+import type { ArtifactRow } from '../tasks/types.js';
 
 export interface TaskToolContext {
   readonly taskId: string;
@@ -15,6 +16,8 @@ export interface TaskToolResult {
   readonly value: unknown;
   /** 导出类操作落盘后的产物元信息。 */
   readonly artifact: SavedArtifact | null;
+  /** 数据库里的产物行（含 id），下载与索引用它。 */
+  readonly artifactRow: ArtifactRow | null;
 }
 
 /**
@@ -34,9 +37,10 @@ export async function runTaskOperation(
     const value = await runOperation(input);
 
     let artifact: SavedArtifact | null = null;
+    let artifactRow: ArtifactRow | null = null;
     if (isArtifactPayload(value)) {
       artifact = await saveArtifact({ operation: input.operation, payload: value });
-      await registerArtifact({ taskId: ctx.taskId, kind: input.operation, saved: artifact });
+      artifactRow = await registerArtifact({ taskId: ctx.taskId, kind: input.operation, saved: artifact });
     }
 
     await recordToolCall({
@@ -47,7 +51,7 @@ export async function runTaskOperation(
       ok: true,
       durationMs: Date.now() - startedAt,
     });
-    return { value, artifact };
+    return { value, artifact, artifactRow };
   } catch (error) {
     await recordToolCall({
       taskId: ctx.taskId,
