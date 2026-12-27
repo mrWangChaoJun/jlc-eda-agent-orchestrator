@@ -3,6 +3,9 @@ dist/
 .vite/
 coverage/
 
+# EDA 导出产物（本地运行时数据）
+server/var/
+
 .env
 .env.*
 !.env.example

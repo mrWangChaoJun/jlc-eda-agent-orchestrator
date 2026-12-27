@@ -2,6 +2,7 @@ import express, { type Express } from 'express';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { authRouter } from './modules/auth/routes.js';
+import { edaRouter } from './modules/eda/routes.js';
 import { healthRouter } from './modules/health/routes.js';
 
 export function createApp(): Express {
@@ -24,6 +25,7 @@ export function createApp(): Express {
 
   app.use('/api', healthRouter);
   app.use('/api/auth', authRouter);
+  app.use('/api/eda', edaRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
