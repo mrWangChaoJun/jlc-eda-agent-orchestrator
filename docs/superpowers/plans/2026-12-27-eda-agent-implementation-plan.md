@@ -231,5 +231,11 @@
 - 新增 `POST /api/tasks/:id/spec`：真实调用模型做需求抽取 → `validateSpec` 严格校验 → 写 `model_runs` 留痕；抽取不完整返回 400 + issues + 模型原文预览
 - 判据（`node server/scripts/smoke/p5-spec.mjs`，12 项断言全通过）：围栏/寒暄/纯 JSON 均可解析；空内容、无 JSON、未闭合、非法 JSON 一律 422；无密钥时 `/spec` 返回 409 `PROVIDER_NOT_CONFIGURED`
 - 未完成：真实模型跑批记录（本机无任何 `*_API_KEY`），矩阵如实记 skipped
+
+### 10.5 交付物
+
+- 演示视频 `docs/demo/demo.mp4`：三条冒烟（p4 / p3 / p5）的真实输出按真实时间轴回放，1280×720、95s；渲染器 `docs/demo/build-video.py`、手动演示脚本 `docs/demo/demo.sh`
+- 前端「设计操作台」`web/src/components/DesignConsole.vue`：抽取 → 生成 → 改版；浏览器实测 16 器件 / 14 网络 / PASS / 40s
+- 真机踩坑补充：同一工程若已被别的会话打开，`openDocument` 会偶发返回空 tabId；`revise` 已改为「校验图页存在 → 打开 → 激活 → 就绪」四步各重试 4 次，并把最后一次失败原因写进错误信息
 3. 稳定后把生成结果固化为 eprj3 源码（`.esch2` + 工程内库文件），用 `format validate` 做门禁
 

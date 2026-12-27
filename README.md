@@ -85,6 +85,12 @@ node server/scripts/smoke/p4-generate.mjs   # P4：需求 → 原理图 → ERC 
 node server/scripts/smoke/p5-spec.mjs       # P5：需求抽取解析/校验 + 无密钥时必须 409
 ```
 
+演示视频与演示脚本：
+
+- [demo.mp4](docs/demo/demo.mp4)：真实执行的回放（95s，1280×720），画面逐行来自三条冒烟脚本的原始输出，`t=` 为真实耗时
+- `bash docs/demo/demo.sh`：同样的演示，手动跑一遍即可得到与视频一致的内容
+- `python3 docs/demo/build-video.py`：重新采集并生成 demo.mp4（需要 Pillow + ffmpeg）
+
 ## 四、当前状态
 
 - ✅ 前后端骨架、自建账号鉴权、健康检查、构建通过
@@ -96,6 +102,8 @@ node server/scripts/smoke/p5-spec.mjs       # P5：需求抽取解析/校验 + �
 - ✅ P3 真机改版写入：`POST /revise` 在编辑器内按位号改参数并回读，改完导出网表做差分与锁定校验（`p3-revise.mjs` 11 项断言通过）
 - ✅ P4 case-generate：Type-C + TP4056 充电 + NE555 呼吸灯，16 器件 / 14 网络，ERC 0 error、网表检查 0 error，自动产出网表、BOM 与验收表；生成结果回传工程落盘路径，可直接接 `/revise`
 - ✅ P5 模型接入：5 家 OpenAI 兼容供应商（openai / deepseek / moonshot / zhipu / qwen）、`POST /tasks/:id/spec` 真实调用大模型做需求抽取并写 `model_runs`、矩阵跑批（无密钥如实 skipped）、验收表自动生成
+- ✅ 前端「设计操作台」：任务详情页内完成 抽取 → 生成 → 改版，结果（判定 / 器件数 / 网络数 / ERC / 网表检查 / 工程路径）就地展示；浏览器实测 16 器件 / 14 网络、PASS、耗时 40s
+- ✅ 演示视频：`docs/demo/demo.mp4`（真实输出回放，95s）
 - ⏳ PCB 布局与 Gerber（按既定决策由人工完成）、LangGraph 编排、生产库与多用户部署
 
 ## 五、目标验收表（2026-12-27 实测）
@@ -116,7 +124,7 @@ node server/scripts/smoke/p5-spec.mjs       # P5：需求抽取解析/校验 + �
 2. **case-repair 的自动修复**：只做检出，不做自动改图。
 3. **真实模型跑批记录**：5 家适配器已就位且 `POST /tasks/:id/spec` 会真实调用模型并留痕 `model_runs`，但本机未配置任何 `*_API_KEY`，因此矩阵里全部如实记 skipped，没有"假通过"记录。配置任一 key 后同一条命令即可产出真实记录。
 4. **LangGraph 编排与生产部署**：未接入；当前生成链路是确定性的服务端编排（证据留痕、状态机、产物哈希均已就位，可被后续编排层复用）。
-5. **演示视频**：未录制；验证方式见第四节四个冒烟脚本与第五节验收表（每条都能本地重跑）。
+5. **演示视频**：`docs/demo/demo.mp4` 是三条真机冒烟原始输出的按真实时间轴回放（非屏幕录制，也没有旁白），可以 `bash docs/demo/demo.sh` 现场复现同样内容。
 
 ## 七、待补齐（阻塞项）
 

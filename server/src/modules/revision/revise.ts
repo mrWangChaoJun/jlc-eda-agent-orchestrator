@@ -46,17 +46,38 @@ while (true) {
   await new Promise(function (resolve) { setTimeout(resolve, 250); });
 }
 
-// 需要先打开目标图页，画布 API 才能读到图元
+// 需要先打开目标图页，画布 API 才能读到图元。
+// 实测：工程刚 open 就立刻 openDocument，偶发返回空 tabId（工程还在水合，或同一文档已在别的窗口打开），
+// 因此这里做有限重试，并把失败原因写清楚，不静默继续。
 let pageUuid = args.documentUuid;
 if (!pageUuid) {
   const pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
   if (!pages || pages.length === 0) throw new Error('工程内没有原理图图页');
   pageUuid = pages[0].uuid;
 }
-const tabId = await eda.dmt_EditorControl.openDocument(pageUuid);
-if (!tabId) throw new Error('打开图页失败');
-if (!(await eda.dmt_EditorControl.activateDocument(tabId))) throw new Error('激活图页失败');
-if (!(await eda.dmt_EditorControl.waitForDocumentReady(tabId, budget))) throw new Error('图页未就绪');
+
+async function openPage(uuid) {
+  let lastState = 'unknown';
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
+    const exists = (pages || []).some(function (page) { return page.uuid === uuid; });
+    if (!exists) {
+      lastState = '图页不在当前工程的图页列表里';
+    } else {
+      const tabId = await eda.dmt_EditorControl.openDocument(uuid);
+      if (tabId && (await eda.dmt_EditorControl.activateDocument(tabId))) {
+        if (await eda.dmt_EditorControl.waitForDocumentReady(tabId, 30000)) return tabId;
+        lastState = '图页未在 30s 内就绪';
+      } else {
+        lastState = tabId ? '激活图页失败' : 'openDocument 返回空 tabId';
+      }
+    }
+    await new Promise(function (resolve) { setTimeout(resolve, 1500); });
+  }
+  throw new Error('打开图页失败（已重试 4 次）：' + lastState + '，uuid=' + uuid);
+}
+
+await openPage(pageUuid);
 
 const ids = await eda.sch_PrimitiveComponent.getAllPrimitiveId();
 const applied = [];
