@@ -83,6 +83,7 @@ node server/scripts/smoke/p1-evidence.mjs   # P1：导出两件产物 + sha 一�
 node server/scripts/smoke/p3-revise.mjs     # P3：生成 → 锁定约束 → 改值 → 网表零差异 → 反例被拒
 node server/scripts/smoke/p4-generate.mjs   # P4：需求 → 原理图 → ERC → 网表/BOM → 验收表
 node server/scripts/smoke/p5-spec.mjs       # P5：需求抽取解析/校验 + 无密钥时必须 409
+node server/scripts/smoke/p5-provider-stub.mjs  # P5：本地桩验证 HTTP → 解析 → 校验 → model_runs 落库
 ```
 
 演示视频与演示脚本：
@@ -117,6 +118,7 @@ node server/scripts/smoke/p5-spec.mjs       # P5：需求抽取解析/校验 + �
 | case-revise 早期验证 | 改动封装 / 引脚网络 / 关键网络 | 自比对 0 差异；改动后差分精确指出 1 处封装 + 1 处引脚网络；触碰锁定返回 409 并列出冲突项 | ✅ 通过 |
 | case-repair | 人为注入悬空引脚等缺陷 | 网表检查检出 17 处悬空/未映射引脚（修复前），修复后归零；坏 `.esch2` 的 `format.ok=false` 且 problems 非空；真实生成的 `.esch2`（2132 行）`format.ok=true`（error 0 / warning 1 / info 1） | ✅ 检出能力通过；自动修复未实现 |
 | 模型接入 | 未配置任何 `*_API_KEY` | 5 家供应商状态如实 `configured=false` 并写明原因；`POST /tasks/:id/spec` 返回 409 `PROVIDER_NOT_CONFIGURED`；矩阵记 skipped | ✅ 拒绝伪造通过 |
+| 模型接入（链路） | 本地 OpenAI 兼容桩（127.0.0.1） | `/spec` 返回 201；模型输出带 ```json 围栏也能解析；`model_runs` 落库 `provider=openai`、`promptTokens=123`/`completionTokens=45` | ✅ 链路通过（不代表任何真实厂商） |
 
 ## 六、明确未覆盖（如实声明）
 

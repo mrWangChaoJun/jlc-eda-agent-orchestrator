@@ -231,6 +231,7 @@
 - 新增 `POST /api/tasks/:id/spec`：真实调用模型做需求抽取 → `validateSpec` 严格校验 → 写 `model_runs` 留痕；抽取不完整返回 400 + issues + 模型原文预览
 - 判据（`node server/scripts/smoke/p5-spec.mjs`，12 项断言全通过）：围栏/寒暄/纯 JSON 均可解析；空内容、无 JSON、未闭合、非法 JSON 一律 422；无密钥时 `/spec` 返回 409 `PROVIDER_NOT_CONFIGURED`
 - 未完成：真实模型跑批记录（本机无任何 `*_API_KEY`），矩阵如实记 skipped
+- 链路验证（`p5-provider-stub.mjs`，8 项断言）：本地桩上跑通「HTTP 调用 → 围栏 JSON 解析 → validateSpec → 写 model_runs」，落库 `provider=openai`、token 用量与桩返回一致；此结果只证明代码路径可用，不代表任何真实厂商
 
 ### 10.5 交付物
 
