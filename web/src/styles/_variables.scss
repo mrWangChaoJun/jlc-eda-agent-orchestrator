@@ -1,0 +1,13 @@
+// 设计变量集中管理，供各组件按需 @use；禁止在组件里散落魔法色值。
+$color-bg: #0f1420;
+$color-panel: #161d2d;
+$color-border: #263148;
+$color-text: #e6ebf5;
+$color-text-muted: #8e9bb3;
+$color-primary: #3b82f6;
+$color-success: #22c55e;
+
+$radius-card: 12px;
+$space-sm: 8px;
+$space-md: 16px;
+$space-lg: 24px;

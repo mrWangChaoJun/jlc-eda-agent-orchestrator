@@ -1,0 +1,22 @@
+# 本地开发用 Postgres；生产环境请改用托管实例并修改 DATABASE_URL
+services:
+  postgres:
+    image: postgres:16
+    container_name: jlc-agent-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: jlc_agent
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - jlc-agent-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d jlc_agent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  jlc-agent-pgdata:

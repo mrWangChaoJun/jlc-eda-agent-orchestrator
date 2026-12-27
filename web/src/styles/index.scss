@@ -1,0 +1,30 @@
+@use './variables' as *;
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: $color-bg;
+  color: $color-text;
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+// 覆盖 Element Plus 主题变量，保持暗色一致性
+:root {
+  --el-color-primary: #{$color-primary};
+  --el-color-success: #{$color-success};
+  --el-bg-color: #{$color-panel};
+  --el-text-color-primary: #{$color-text};
+  --el-text-color-regular: #{$color-text-muted};
+  --el-border-color: #{$color-border};
+  --el-fill-color-blank: #{$color-panel};
+}
