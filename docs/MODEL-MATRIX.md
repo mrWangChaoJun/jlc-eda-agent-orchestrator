@@ -10,7 +10,7 @@
 | 作品版本（git commit / tag） | 待 M4 实测时锁定（所有厂商使用同一 commit） |
 | 测试样例集版本（`suite_hash`） | `670c6b0fd65ade35e79b6fd43344734c5a56fddb0d545c5406f9d136726bbe1f` |
 | `easyeda-cli-skill` 版本 | 官方仓库 main 分支（已安装到 `~/.claude/skills/easyeda-cli`，Apache-2.0） |
-| 嘉立创 EDA 专业版版本 | 未安装（`npm run detect` 实测 `ok:false`，待 M4 安装 ≥ v4.1.70） |
+| 嘉立创 EDA 专业版版本 | 4.1.140.8cc86230（`lceda-pro`，`npm run detect` 实测 `ok:true`，`versionSource: help`） |
 | 验证命令模板 | `node src/main.js run --case all --provider <name> --config config/models.json --project <your.eprj3>` |
 
 > 自动生成的机器可读结果见 `evidence/matrix.json` 与中文 `evidence/REPORT.md`；生成器会强制校验 `commit` 与 `suiteHash` 一致，并自动排除 `simulated: true` 的测试替身运行。

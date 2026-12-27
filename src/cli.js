@@ -28,8 +28,13 @@ export function findDetector(explicitDir) {
 export function execFile(command, args, { cwd, timeoutMs = 60000 } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
+    // Electron hosts inject ELECTRON_RUN_AS_NODE=1, which boots the EDA app as a plain Node runtime.
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    delete env.NODE_OPTIONS;
     const child = spawn(command, args, {
       cwd,
+      env,
       shell: false,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],

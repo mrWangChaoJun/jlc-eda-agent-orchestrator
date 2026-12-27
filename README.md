@@ -109,7 +109,7 @@ node src/main.js matrix                          # 生成 matrix.json 与 REPORT
 
 ## 六、现有限制（如实声明）
 
-- 开发机当前**未安装嘉立创 EDA 专业版桌面客户端**，且**未配置模型 API Key**；`npm run detect` 实测返回 `ok:false`，因此真实模型兼容性矩阵当前为 `NOT_RUN`（0 家通过）。
+- 嘉立创 EDA 专业版桌面客户端已安装（`lceda-pro` 4.1.140.8cc86230，`npm run detect` 实测 `ok:true`）；但**尚未配置模型 API Key**，真实模型兼容性矩阵当前仍为 `NOT_RUN`（0 家通过）。
 - 真实 `.eprj3` 导出命令与选项随客户端版本变化，Agent 每次会话均从本机 `--help` / `doc` 动态发现，不硬编码命令；若模型无法发现或执行，会如实记为 `FAIL` 并留存原始输出。
 - 演示视频（M4）待真实环境就绪后按 [docs/DEMO-SCRIPT.md](docs/DEMO-SCRIPT.md) 录制，简介须完整保留 `#嘉立创EDA AI生态热身赛`。
 
@@ -123,7 +123,7 @@ node src/main.js matrix                          # 生成 matrix.json 与 REPORT
 | M1 计划与底座 | 开发计划 + CLI 桥接 + 模型适配器 + 证据采集 | ✅ 完成（见 Commit 历史） |
 | M2 闭环与案例 | Agent 循环 + 断言器 + T01–T04 可运行测试 | ✅ 完成（`npm test` 9/9 PASS） |
 | M3 矩阵与报告 | 同版本矩阵 + 中文报告 + CI + 文档同步 | ✅ 完成 |
-| M4 实测与演示 | 安装客户端与密钥、跑真实多厂商矩阵、录制演示视频 | ⏳ 待前置环境就绪（截止 2027-02-12） |
+| M4 实测与演示 | 安装客户端与密钥、跑真实多厂商矩阵、录制演示视频 | ⏳ 客户端已就绪，待配置 API Key 后实测（截止 2027-02-12） |
 
 完整规划见 [docs/DEVELOPMENT-PLAN.md](docs/DEVELOPMENT-PLAN.md)。
 
@@ -131,7 +131,7 @@ node src/main.js matrix                          # 生成 matrix.json 与 REPORT
 
 - [docs/COMPLIANCE-6-PITFALLS.md](docs/COMPLIANCE-6-PITFALLS.md)：灵感库「6 个不予立项情形」逐条分析，交叉核准活动主页参赛须知、作品提交要求、FAQ 与官方宣发文的判定口径，附立项前自检表。
 - [docs/DIRECTION-SELECTION.md](docs/DIRECTION-SELECTION.md)：AI Agent 赛道 13 个参考方向的选型推演，核准官方《For AI: EasyEDA Pro Command-Line Client》与 `easyeda-cli-skill` 的能力边界。**该文档为通用推演，本仓库立项目标仍以 [docs/PROPOSAL.md](docs/PROPOSAL.md) 为准，未作变更。**
-- 两份文档共同指向当前最大风险：坑 4「未实质接入嘉立创 EDA 工程」。`npm run detect` 实测 `ok:false`、真实矩阵 `NOT_RUN`；如实标注 `simulated: true` 可防「预设假结果」，但**不能替代真实接入闭环**，M4 为必须项。
+- 两份文档共同指向当前最大风险：坑 4「未实质接入嘉立创 EDA 工程」。客户端已安装且 `detect` 已 `ok:true`，但真实模型运行与真实产物仍为 `NOT_RUN`；如实标注 `simulated: true` 可防「预设假结果」，但**不能替代真实接入闭环**，M4 为必须项。
 
 ---
 
