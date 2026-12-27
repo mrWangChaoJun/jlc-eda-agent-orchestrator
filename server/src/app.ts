@@ -9,6 +9,7 @@ import { evidenceRouter } from './modules/evidence/routes.js';
 import { acceptanceRouter, evalRouter } from './modules/eval/routes.js';
 import { generateRouter } from './modules/generate/routes.js';
 import { healthRouter } from './modules/health/routes.js';
+import { repairRouter } from './modules/repair/routes.js';
 import { revisionRouter } from './modules/revision/routes.js';
 import { tasksRouter } from './modules/tasks/routes.js';
 
@@ -37,6 +38,7 @@ export function createApp(): Express {
   app.use('/api/tasks', evidenceRouter);
   app.use('/api/tasks', artifactsRouter);
   app.use('/api/tasks', checksRouter);
+  app.use('/api/tasks', repairRouter);
   app.use('/api/tasks', revisionRouter);
   app.use('/api/tasks', generateRouter);
   app.use('/api/tasks', acceptanceRouter);
