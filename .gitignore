@@ -12,3 +12,6 @@ server/var/
 
 .DS_Store
 *.log
+
+# 冒烟脚本从仓库根运行时会生成产物目录
+/var/
