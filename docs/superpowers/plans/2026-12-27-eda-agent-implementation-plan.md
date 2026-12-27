@@ -207,6 +207,7 @@
 |---|---|---|
 | P2「新增白名单操作 `validate_file` / `sch_drc` / `pcb_drc` / `netcheck`」 | 统一入口 `POST /api/tasks/:id/checks`（`kinds: ['format'\|'erc'\|'drc'\|'netcheck']`） | `format validate` 是 CLI 子命令而非编辑器 API，做成白名单 operation 会把 CLI 与 invoke 两条链路混在一起；统一成一个校验入口后，逐项留痕与报告落盘只需实现一次 |
 | P3「板框锁定」 | 记为 skipped | 客户端无板框读取接口（只有 `zoomToBoardOutline`），无法取到可锁定的数值 |
+| P3「位置锁定」 | 记为 skipped（未实现） | 坐标只能通过编辑器会话读（`ISCH_PrimitiveComponent.getState_X/Y`），而当前锁定/差分链路是「离线网表驱动」：生成结束后会话即关闭。要做位置约束需先让会话常驻，且它不在 P3 出口判据内，故本轮不实现并如实列出 |
 
 ### 10.2 P2 出口判据证据
 
