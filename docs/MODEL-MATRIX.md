@@ -15,6 +15,21 @@
 
 > 自动生成的机器可读结果见 `evidence/matrix.json` 与中文 `evidence/REPORT.md`；生成器会强制校验 `commit` 与 `suiteHash` 一致，并自动排除 `simulated: true` 的测试替身运行。
 
+## 真实 CLI 只读自检（2026-12-27，无需 API Key）
+
+`npm run preflight` 实测，6 项断言全部通过：
+
+| 断言 | 结果 | 依据 |
+|---|---|---|
+| `detector_ok` | PASS | 官方检测器 `ok:true` |
+| `edition_supported` | PASS | `lceda-pro` (mainland) |
+| `version_known` | PASS | `4.1.140.8cc86230` |
+| `commands_discovered` | PASS | `--help` 动态发现 18 条命令 |
+| `cli_bridge_connected` | PASS | `doctor` → `endpoint=JLCEDAProa2ece99f`, `connected=true` |
+| `bridge_version_match` | PASS | `bridgeVersion=4.1.140.8cc86230`, `versionMatch=true` |
+
+> 该自检只读、不创建编辑器会话、不读取模型 API Key，证明本机 CLI 接入链路真实可用；`--search netlist` 另实测返回 10 条匹配命令。**它不等价于真实模型运行**，不产生 `.eprj3` 产物，不计入任何厂商通过判定。
+
 ## 模型与结果矩阵
 
 状态说明：`PASS` = 全部必选断言通过；`FAIL` = 存在未通过断言；`NOT_RUN` = 未验证。

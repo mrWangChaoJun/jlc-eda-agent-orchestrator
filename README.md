@@ -65,7 +65,7 @@ flowchart LR
 
 ```bash
 npm run check     # 全部源码语法检查
-npm test          # 9 项测试：T01–T04 端到端 + 安全护栏 + 矩阵口径
+npm test          # 22 项测试：T01–T04 端到端 + 安全护栏 + 门禁 + 矩阵口径
 npm run simulate  # 用测试替身跑 T01–T04，输出 evidence/<run-id>/
 ```
 
@@ -75,6 +75,7 @@ npm run simulate  # 用测试替身跑 T01–T04，输出 evidence/<run-id>/
 
 ```bash
 npm run detect                                  # 确认本机 CLI 发行版/版本/路径
+npm run preflight                               # 真实 API 前的只读就绪自检（不调用模型）
 node src/main.js suite-hash                      # 输出当前样例集哈希
 node src/main.js run --case T01 --provider deepseek --config config/models.json
 node src/main.js run --case all --provider deepseek --config config/models.json --project /path/to/your.eprj3
@@ -82,6 +83,8 @@ node src/main.js matrix                          # 生成 matrix.json 与 REPORT
 ```
 
 常用参数：`--case T01|T02|T03|T04|all`、`--provider <name>`、`--config <path>`、`--project <.eprj3 路径>`、`--evidence-root <path>`、`--skill-dir <path>`。
+
+`preflight` 在配置 API Key **之前**运行：调用官方检测器、`--help` 动态发现命令与 `doctor` 探活桥接，输出 6 项断言的结构化 JSON；任一项失败即退出码 1。它只读、不创建编辑器会话、不读取密钥，专门用来把「环境没就绪」与「模型不行」区分开。
 
 ---
 
@@ -109,7 +112,7 @@ node src/main.js matrix                          # 生成 matrix.json 与 REPORT
 
 ## 六、现有限制（如实声明）
 
-- 嘉立创 EDA 专业版桌面客户端已安装（`lceda-pro` 4.1.140.8cc86230，`npm run detect` 实测 `ok:true`）；但**尚未配置模型 API Key**，真实模型兼容性矩阵当前仍为 `NOT_RUN`（0 家通过）。
+- 嘉立创 EDA 专业版桌面客户端已安装（`lceda-pro` 4.1.140.8cc86230，`npm run detect` 实测 `ok:true`，`npm run preflight` 6/6 通过，真实 CLI 只读接入已验证）；但**尚未配置模型 API Key**，真实模型兼容性矩阵当前仍为 `NOT_RUN`（0 家通过）。
 - 真实 `.eprj3` 导出命令与选项随客户端版本变化，Agent 每次会话均从本机 `--help` / `doc` 动态发现，不硬编码命令；若模型无法发现或执行，会如实记为 `FAIL` 并留存原始输出。
 - 演示视频（M4）待真实环境就绪后按 [docs/DEMO-SCRIPT.md](docs/DEMO-SCRIPT.md) 录制，简介须完整保留 `#嘉立创EDA AI生态热身赛`。
 
@@ -121,9 +124,9 @@ node src/main.js matrix                          # 生成 matrix.json 与 REPORT
 |---|---|---|
 | M0 立项 | 确定赛道与选题、建立公开仓库、立项书/验收表/案例规格 | ✅ 完成（`322da26`） |
 | M1 计划与底座 | 开发计划 + CLI 桥接 + 模型适配器 + 证据采集 | ✅ 完成（见 Commit 历史） |
-| M2 闭环与案例 | Agent 循环 + 断言器 + T01–T04 可运行测试 | ✅ 完成（`npm test` 9/9 PASS） |
+| M2 闭环与案例 | Agent 循环 + 断言器 + T01–T04 可运行测试 | ✅ 完成（`npm test` 22/22 PASS） |
 | M3 矩阵与报告 | 同版本矩阵 + 中文报告 + CI + 文档同步 | ✅ 完成 |
-| M4 实测与演示 | 安装客户端与密钥、跑真实多厂商矩阵、录制演示视频 | ⏳ 客户端已就绪，待配置 API Key 后实测（截止 2027-02-12） |
+| M4 实测与演示 | 安装客户端与密钥、跑真实多厂商矩阵、录制演示视频 | ⏳ 客户端与 preflight 已就绪，待配置 API Key 后实测（截止 2027-02-12） |
 
 完整规划见 [docs/DEVELOPMENT-PLAN.md](docs/DEVELOPMENT-PLAN.md)。
 

@@ -13,3 +13,5 @@ jobs:
           node-version: '20'
       - run: npm run check
       - run: npm test
+      - run: npm run simulate
+      - run: node src/main.js matrix

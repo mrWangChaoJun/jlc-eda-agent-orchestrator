@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SUITE_HASH, TASKS } from './tasks.js';
 
@@ -42,7 +42,7 @@ export function buildMatrix({ evidenceRoot, commit, suiteHash = SUITE_HASH, outp
       version: sample.version,
       results,
       pass,
-      runCommand: `node src/main.js run --case all --provider ${name}`,
+      runCommand: `node src/main.js run --case all --provider ${name} --config config/models.json`,
     };
   }).sort((a, b) => a.provider.localeCompare(b.provider));
 
@@ -57,6 +57,7 @@ export function buildMatrix({ evidenceRoot, commit, suiteHash = SUITE_HASH, outp
     excludedMismatch: excluded.map((r) => ({ id: r.id, commit: r.commit, suiteHash: r.suiteHash })),
     simulatedRunsExcluded: runs.filter((r) => r.simulated === true).length,
   };
+  mkdirSync(outputDir, { recursive: true });
   writeFileSync(join(outputDir, 'matrix.json'), JSON.stringify(matrix, null, 2) + '\n');
 
   const lines = [

@@ -7,6 +7,7 @@ import { detect, discoverCommands } from './cli.js';
 import { createRun } from './evidence.js';
 import { buildMatrix } from './matrix.js';
 import { createModel } from './model.js';
+import { runPreflight } from './preflight.js';
 import { getTask, SUITE_HASH, TASKS } from './tasks.js';
 import { verify } from './verify.js';
 
@@ -66,6 +67,12 @@ async function main() {
   }
   if (command === 'detect') {
     const result = await detect({ skillDir: flags['skill-dir'] });
+    console.log(JSON.stringify(result, null, 2));
+    process.exitCode = result.ok ? 0 : 1;
+    return;
+  }
+  if (command === 'preflight') {
+    const result = await runPreflight({ skillDir: flags['skill-dir'] });
     console.log(JSON.stringify(result, null, 2));
     process.exitCode = result.ok ? 0 : 1;
     return;
