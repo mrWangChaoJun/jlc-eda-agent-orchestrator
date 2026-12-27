@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 docs/demo/demo.mp4：先真机跑三条冒烟并逐行记录「相对耗时 + 原始输出」，再按真实时间轴渲染成视频。
+"""生成 docs/demo/demo.mp4：先真机跑完全部冒烟脚本并逐行记录「相对耗时 + 原始输出」，再按真实时间轴渲染成视频。
 
 用法（仓库根目录）：
     python3 docs/demo/build-video.py
@@ -31,13 +31,14 @@ LINE_H = 23
 FONT_PATH = "/System/Library/Fonts/Hiragino Sans GB.ttc"
 
 STEPS = [
-    ("[1/7] 三件套与证据链：网表 / BOM / Gerber + 哈希篡改检出", "node server/scripts/smoke/p1-evidence.mjs"),
-    ("[2/7] case-generate：一句话需求 → 原理图 → ERC → 网表/BOM → 验收表", "node server/scripts/smoke/p4-generate.mjs"),
-    ("[3/7] case-revise：改值 + 新增去耦电容 + 位置/网络约束", "node server/scripts/smoke/p3-revise.mjs"),
-    ("[4/7] case-repair：断线 + 错接 + 封装错配 → 定点修复 → 基线零差异", "node server/scripts/smoke/p2-repair.mjs"),
-    ("[5/7] 板框改版：80mm → 85mm → 80mm + DRC 不新增问题", "node server/scripts/smoke/p3-board.mjs"),
-    ("[6/7] 模型接入：需求抽取解析/校验 + 无密钥时必须如实拒绝", "node server/scripts/smoke/p5-spec.mjs"),
-    ("[7/7] 本地桩矩阵：真实 HTTP 调用 + 需求不一致反例 + 真机生成", "node server/scripts/smoke/p5-provider-stub.mjs"),
+    ("[1/8] P1 负例：外键 / 状态机并发 / 异常留痕 / 路径穿越 / 越权", "node server/scripts/smoke/p1-negative.mjs"),
+    ("[2/8] 三件套与证据链：网表 / BOM / Gerber + 哈希篡改检出", "node server/scripts/smoke/p1-evidence.mjs"),
+    ("[3/8] case-generate：一句话需求 → 原理图 → ERC → 网表/BOM → 验收表", "node server/scripts/smoke/p4-generate.mjs"),
+    ("[4/8] case-revise：改值 + 新增去耦电容 + 位置/网络约束", "node server/scripts/smoke/p3-revise.mjs"),
+    ("[5/8] case-repair：断线 + 错接 + 封装错配 → 定点修复 → 基线零差异", "node server/scripts/smoke/p2-repair.mjs"),
+    ("[6/8] 板框改版：80mm → 85mm → 80mm + DRC 不新增问题", "node server/scripts/smoke/p3-board.mjs"),
+    ("[7/8] 模型接入：需求抽取解析/校验 + 无密钥时必须如实拒绝", "node server/scripts/smoke/p5-spec.mjs"),
+    ("[8/8] 本地桩矩阵：真实 HTTP 调用 + 需求不一致反例 + 真机生成", "node server/scripts/smoke/p5-provider-stub.mjs"),
 ]
 
 HEADER = [
@@ -84,7 +85,7 @@ def capture():
         if code != 0:
             raise RuntimeError(f"演示命令失败（exit {code}）：{cmd}；不生成成功视频")
     emit("=" * 78)
-    emit("演示结束：七条脚本断言全部通过（见 [smoke] ... OK）")
+    emit(f"演示结束：{len(STEPS)} 条脚本断言全部通过（见 [smoke] ... OK）")
     emit("=" * 78)
     emit(f"[总耗时] {round(time.time() - start, 1)}s")
 
@@ -100,7 +101,7 @@ def color_for(text):
         return ERR
     if "ok" in low or "pass" in low or '"pass": true' in low:
         return OK
-    if text.startswith("$ ") or (text.startswith("[") and "/7]" in text[:6]):
+    if text.startswith("$ ") or (text.startswith("[") and f"/{len(STEPS)}]" in text[:6]):
         return ACCENT
     if text.startswith("=" * 10):
         return DIM

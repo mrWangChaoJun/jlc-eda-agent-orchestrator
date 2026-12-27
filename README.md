@@ -76,10 +76,11 @@ npm run dev               # http://localhost:5173
 | GET | `/api/eval/providers` | 模型供应商配置状态（openai / deepseek / moonshot / zhipu / qwen） |
 | POST | `/api/eval/matrix` | 真实模型抽取并核对需求后才跑生成；未配置密钥的供应商记 skipped |
 
-七个可复现冒烟脚本（真机，跑完自动清理测试数据）：
+八个可复现冒烟脚本（真机 + 负例，跑完自动清理测试数据）：
 
 ```bash
 npm --prefix server run build
+node server/scripts/smoke/p1-negative.mjs   # 负例：外键 / 状态机并发 / 异常留痕 / 路径穿越 / 越权
 node server/scripts/smoke/p1-evidence.mjs   # 三件套 + 证据留痕 + sha 篡改检测
 node server/scripts/smoke/p4-generate.mjs   # case-generate + ERC/netcheck + 验收表
 node server/scripts/smoke/p3-revise.mjs     # 改值 + 新增 C4 + 位置/网络约束 + 反例
@@ -89,13 +90,13 @@ node server/scripts/smoke/p5-spec.mjs       # 模型输出解析/校验 + 无密
 node server/scripts/smoke/p5-provider-stub.mjs  # 本地桩：真实 HTTP + 矩阵反例 + model_runs
 ```
 
-也可以一次跑完七段：`bash docs/demo/demo.sh`。
+也可以一次跑完八段：`bash docs/demo/demo.sh`。
 
 演示视频与演示脚本：
 
-- [demo.mp4](docs/demo/demo.mp4)：七段真机执行的原始输出回放（326s，1280×720），`t=` 为每行真实产生的时间
-- `bash docs/demo/demo.sh`：一次跑完同样的七段演示；任何失败都会中断
-- `python3 docs/demo/build-video.py`：重新执行七段回归并生成视频（需要 Pillow + ffmpeg）
+- [demo.mp4](docs/demo/demo.mp4)：八段真机执行的原始输出回放（323s，1280×720，135 项断言全部 `pass: true`），`t=` 为每行真实产生的时间
+- `bash docs/demo/demo.sh`：一次跑完同样的八段演示；任何失败都会中断
+- `python3 docs/demo/build-video.py`：重新执行八段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
 
 ## 四、当前状态
 
@@ -108,13 +109,14 @@ node server/scripts/smoke/p5-provider-stub.mjs  # 本地桩：真实 HTTP + 矩�
 - ✅ P4 case-generate：Type-C + TP4056 充电 + NE555 呼吸灯，16 器件 / 14 网络，ERC 0 error、网表检查 0 error，自动产出网表、BOM 与验收表；工程路径可直接接 `/revise` 与 `/repair`
 - ✅ P5 模型接入：5 家 OpenAI 兼容供应商；`/spec` 与矩阵都真实调用模型并写 `model_runs`，矩阵只有在抽取结果与需求一致后才生成，杜绝“贴供应商标签的假通过”
 - ✅ 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4，展示判定、器件/网络、检查与工程路径
-- ✅ 演示材料：七段真机演示脚本与原始输出回放视频
+- ✅ 演示材料：八段真机演示脚本与原始输出回放视频（含 P1 负例段）
 - ⏳ PCB 布局/布线由人工完成；真实厂商矩阵待 API Key；LangGraph 编排与生产部署未接入
 
 ## 五、目标验收表（2026-12-27 实测）
 
 | 案例 | 输入 | 判定依据 | 状态 |
 |---|---|---|---|
+| P1 负例 | 外键不存在 / 越权状态迁移 / 并发 finish / 未知操作 / 越界路径 / 跨用户 / 非法 id | 外键 23503；`pending→succeeded` 与 `succeeded→running` 均 409；并发仅一次成功；未知操作留 `ok=false` + `EDA_OPERATION_UNKNOWN`；失败步骤 `status=failed`；越界路径 400 `ARTIFACT_PATH_INVALID`；跨用户 404；缺凭证 401 | ✅ 通过（17 断言） |
 | 三件套与证据链 | 官方示例工程导出网表 / BOM / Gerber | 三个步骤与工具调用全部留痕；Gerber 非空且有 ZIP 文件头；下载哈希一致；篡改返回 409，恢复后重新可读 | ✅ 通过 |
 | case-generate | “锂电池 Type-C 充电 + 555 呼吸灯” | 16 器件 / 14 网络；ERC 0 error 0 warning；网表检查 0 error；网表与 BOM 记录 sha256 | ✅ 通过（PCB 布局人工） |
 | case-generate 反例 | 需求缺字段 / 充电电流 0 / 跨用户读取 | 400 `SPEC_INCOMPLETE` + 逐项 issues；超范围 400；跨用户 404 | ✅ 通过 |
@@ -131,7 +133,7 @@ node server/scripts/smoke/p5-provider-stub.mjs  # 本地桩：真实 HTTP + 矩�
 2. **修复范围**：只自动修复基线已有元件的引脚网络差异，以及可凭 LCSC 料号还原的封装错配；元件整体增删、非矩形板框和任意人工拓扑变更不做猜测性修复。
 3. **真实模型跑批记录**：5 家适配器和真实调用矩阵已实现，本地桩链路已验证；本机没有任何 `*_API_KEY`，真实厂商仍全部 skipped。配置 key 后才能产出对应厂商记录。
 4. **LangGraph 编排与生产部署**：未接入；当前是确定性服务端编排 + 真实模型需求抽取，证据留痕、状态机和产物哈希可复用。
-5. **演示视频性质**：`docs/demo/demo.mp4` 是七段真机冒烟原始输出按真实时间轴的回放，不是屏幕录制、无旁白；`bash docs/demo/demo.sh` 可现场复现。
+5. **演示视频性质**：`docs/demo/demo.mp4` 是八段真机冒烟原始输出按真实时间轴的回放，不是屏幕录制、无旁白；`bash docs/demo/demo.sh` 可现场复现。
 
 ## 七、待补齐（阻塞项）
 

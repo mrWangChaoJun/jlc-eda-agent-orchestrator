@@ -118,12 +118,20 @@
 - 判据：脚本退出码 0，且输出中 `steps>=3`、`artifacts=1`、`shaMatch=true`
 - 反例检查：篡改磁盘产物后重跑，必须报 `shaMatch=false`
 
+### T1.9 P1 负例回归
+
+- 脚本：`scripts/smoke/p1-negative.mjs`（17 项断言，退出码 0 才算通过）
+- 覆盖：`artifacts.task_id` 外键 23503；`pending→succeeded` 与 `succeeded→running` 均 409；并发 `finish` 只有一次成功；未知操作留 `ok=false` + `EDA_OPERATION_UNKNOWN`；EDA 失败步骤必须 `status=failed`；`relativePath=../../etc/passwd` 返回 400 `ARTIFACT_PATH_INVALID`；非法 artifactId 400；跨用户任务 404；不存在任务 404；非法 taskId 400；缺凭证 401
+- 判据：每项断言逐条输出 `pass: true`，脚本最终打印 `[smoke] P1 负例 OK`
+- 反例测试：把任一 409 改成 200 或把路径校验去掉，脚本必须立即失败（退出码非 0）
+
 ### P1 完成定义
 
 1. `npm run typecheck`、`npm run build` 通过（server 与 web）
 2. `node scripts/smoke/p1-evidence.mjs` 通过
-3. 任务详情页可回放一次真实导出
-4. 证据包 JSON 可下载，且能被脚本二次校验
+3. `node scripts/smoke/p1-negative.mjs` 通过（17 项负例）
+4. 任务详情页可回放一次真实导出
+5. 证据包 JSON 可下载，且能被脚本二次校验
 
 ## 5. P2–P5 提纲（待前置结论稳定后细化）
 
@@ -241,7 +249,7 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 
 ### 10.6 交付物与回归
 
-- 演示视频 `docs/demo/demo.mp4`：七段真机冒烟、116 项断言的原始输出按真实时间轴回放（326s）；另单独补跑 skipped 约束反例后，`p3-revise` 最新为 34 项断言。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染
+- 演示视频 `docs/demo/demo.mp4`：八段真机冒烟、135 项断言（17+14+9+34+17+13+12+19）的原始输出按真实时间轴回放（323s，1280×720），每段都有 `[exit] 0`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
 - 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4；服务端验收表包含 generate/revise/repair 评测、DRC 列与产物哈希
 - 三件套冒烟增加 Gerber ZIP 文件头与非空检查；网表/BOM/Gerber 各有步骤、工具调用和 sha256 证据
 - 真机踩坑：`openDocument` 偶发空 tabId 需有限重试；`pcb_PrimitivePolyline.getAll('', 11)` 会漏板框，必须全量读取后按 layer 11 过滤；多子部件位号相同，位置锁必须带 `primitiveId`
