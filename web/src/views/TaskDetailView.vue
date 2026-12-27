@@ -16,6 +16,7 @@ import {
   type TaskStepRow,
 } from '@/api/tasks';
 import { useAuthStore } from '@/stores/auth';
+import DesignConsole from '@/components/DesignConsole.vue';
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -97,6 +98,8 @@ onMounted(() => void load());
         <el-descriptions-item label="产物数">{{ artifacts.length }}</el-descriptions-item>
       </el-descriptions>
     </el-card>
+
+    <DesignConsole v-if="task" :task-id="taskId" class="block" @done="load" />
 
     <el-card shadow="never" class="block">
       <template #header>执行时间线</template>

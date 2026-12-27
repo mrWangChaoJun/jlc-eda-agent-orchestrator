@@ -69,16 +69,20 @@ npm run dev               # http://localhost:5173
 | POST | `/api/tasks/:id/revision/diff` | 改版前后网表结构化差分 |
 | POST | `/api/tasks/:id/revision/verify` | 锁定项校验（冲突返回 409） |
 | POST | `/api/tasks/:id/generate` | 需求 → 原理图生成（case-generate） |
+| POST | `/api/tasks/:id/spec` | 自然语言需求 → CircuitSpec（真实调用大模型，留痕 model_runs） |
+| POST | `/api/tasks/:id/revise` | 真机改版：按位号改值 → 导出网表 → 差分 → 锁定校验 |
 | GET | `/api/tasks/:id/acceptance` | 自动生成验收表（Markdown，含产物哈希） |
-| GET | `/api/eval/providers` | 模型供应商配置状态 |
+| GET | `/api/eval/providers` | 模型供应商配置状态（openai / deepseek / moonshot / zhipu / qwen） |
 | POST | `/api/eval/matrix` | 多模型矩阵跑批（未配置密钥的供应商记 skipped） |
 
-两个可复现冒烟脚本（真机，跑完自动清理测试数据）：
+四个可复现冒烟脚本（真机，跑完自动清理测试数据）：
 
 ```bash
 npm --prefix server run build
 node server/scripts/smoke/p1-evidence.mjs   # P1：导出两件产物 + sha 一致性 + 篡改检测
+node server/scripts/smoke/p3-revise.mjs     # P3：生成 → 锁定约束 → 改值 → 网表零差异 → 反例被拒
 node server/scripts/smoke/p4-generate.mjs   # P4：需求 → 原理图 → ERC → 网表/BOM → 验收表
+node server/scripts/smoke/p5-spec.mjs       # P5：需求抽取解析/校验 + 无密钥时必须 409
 ```
 
 ## 四、当前状态
@@ -89,8 +93,9 @@ node server/scripts/smoke/p4-generate.mjs   # P4：需求 → 原理图 → ERC 
 - ✅ P1 观测层：8 张证据表、任务状态机（并发安全）、`recordStep` 步骤留痕、工具调用留痕、证据 API、时间线 UI、产物下载（哈希复查）
 - ✅ P2 校验内核：`format validate`、原理图 ERC、PCB DRC、网表检查（悬空引脚 / 单引脚网络），报告落盘为产物
 - ✅ P3 增量改版内核：约束锁定（封装 / 关键网络 / 铜层数）、网表结构化差分、锁定项校验（冲突 409）
-- ✅ P4 case-generate：Type-C + TP4056 充电 + NE555 呼吸灯，16 器件 / 14 网络，ERC 0 error、网表检查 0 error，自动产出网表、BOM 与验收表
-- ✅ P5 骨架：供应商状态、矩阵跑批（无密钥如实 skipped）、验收表自动生成
+- ✅ P3 真机改版写入：`POST /revise` 在编辑器内按位号改参数并回读，改完导出网表做差分与锁定校验（`p3-revise.mjs` 11 项断言通过）
+- ✅ P4 case-generate：Type-C + TP4056 充电 + NE555 呼吸灯，16 器件 / 14 网络，ERC 0 error、网表检查 0 error，自动产出网表、BOM 与验收表；生成结果回传工程落盘路径，可直接接 `/revise`
+- ✅ P5 模型接入：5 家 OpenAI 兼容供应商（openai / deepseek / moonshot / zhipu / qwen）、`POST /tasks/:id/spec` 真实调用大模型做需求抽取并写 `model_runs`、矩阵跑批（无密钥如实 skipped）、验收表自动生成
 - ⏳ PCB 布局与 Gerber（按既定决策由人工完成）、LangGraph 编排、生产库与多用户部署
 
 ## 五、目标验收表（2026-12-27 实测）
@@ -98,16 +103,20 @@ node server/scripts/smoke/p4-generate.mjs   # P4：需求 → 原理图 → ERC 
 | 案例 | 输入 | 判定依据 | 状态 |
 |---|---|---|---|
 | case-generate | "锂电池 Type-C 充电 + 555 呼吸灯" | 16 器件 / 14 网络；ERC 0 error 0 warning；网表检查 0 error（1 warning：单引脚网络）；网表与 BOM 已导出并记录 sha256 | ✅ 通过（无 PCB，Gerber 由人工完成） |
-| case-revise | 改动封装 / 引脚网络 / 关键网络 | 约束锁定 46 项；自比对 0 差异；改动后差分精确指出 1 处封装 + 1 处引脚网络；触碰锁定返回 409 并列出冲突项 | ✅ 内核通过（真机改版写入未做，见"未覆盖项"） |
-| case-repair | 人为注入悬空引脚等缺陷 | 网表检查检出 17 处悬空/未映射引脚（修复前），修复后归零；坏 `.esch2` 的 `format.ok=false` 且 problems 非空 | ✅ 检出能力通过；自动修复未实现 |
+| case-generate 反例 | 需求缺 5 个字段 / 充电电流 0 | 均返回 400 `SPEC_INCOMPLETE`，`details.issues` 逐项列出字段与原因（5 项 / 1 项）；跨用户读任务 404 | ✅ 通过 |
+| case-revise | 生成基线 → 锁定约束 → 把 R1 由 1.2k 改 1.5k | 约束锁定 21 项；改动前后值回读为 `1.2k → 1.5k`；改后网表差分 `changeCount = 0`；锁定项全通过 | ✅ 通过（真机写入） |
+| case-revise 反例 | 把不存在的位号 `R99` 改值 | 编辑器内查不到位号即报错（502 `EXECUTION_ERROR`：图页内找不到位号），不静默跳过 | ✅ 通过 |
+| case-revise 早期验证 | 改动封装 / 引脚网络 / 关键网络 | 自比对 0 差异；改动后差分精确指出 1 处封装 + 1 处引脚网络；触碰锁定返回 409 并列出冲突项 | ✅ 通过 |
+| case-repair | 人为注入悬空引脚等缺陷 | 网表检查检出 17 处悬空/未映射引脚（修复前），修复后归零；坏 `.esch2` 的 `format.ok=false` 且 problems 非空；真实生成的 `.esch2`（2132 行）`format.ok=true`（error 0 / warning 1 / info 1） | ✅ 检出能力通过；自动修复未实现 |
+| 模型接入 | 未配置任何 `*_API_KEY` | 5 家供应商状态如实 `configured=false` 并写明原因；`POST /tasks/:id/spec` 返回 409 `PROVIDER_NOT_CONFIGURED`；矩阵记 skipped | ✅ 拒绝伪造通过 |
 
 ## 六、明确未覆盖（如实声明）
 
 1. **PCB 布局与 Gerber**：按既定决策由人工拖拽完成，本仓库不生成。
-2. **case-revise 的真机写入**：目前只做"约束锁定 + 差分 + 冲突拦截"，尚未用编辑器 API 真正改动原理图。
-3. **case-repair 的自动修复**：只做检出，不做自动改图。
-4. **模型供应商**：适配器已就位，但未配置 `OPENAI_API_KEY`，矩阵如实记为 skipped，没有"假通过"记录。
-5. **LangGraph 编排与生产部署**：未接入；当前生成链路是确定性的服务端编排。
+2. **case-repair 的自动修复**：只做检出，不做自动改图。
+3. **真实模型跑批记录**：5 家适配器已就位且 `POST /tasks/:id/spec` 会真实调用模型并留痕 `model_runs`，但本机未配置任何 `*_API_KEY`，因此矩阵里全部如实记 skipped，没有"假通过"记录。配置任一 key 后同一条命令即可产出真实记录。
+4. **LangGraph 编排与生产部署**：未接入；当前生成链路是确定性的服务端编排（证据留痕、状态机、产物哈希均已就位，可被后续编排层复用）。
+5. **演示视频**：未录制；验证方式见第四节四个冒烟脚本与第五节验收表（每条都能本地重跑）。
 
 ## 七、待补齐（阻塞项）
 

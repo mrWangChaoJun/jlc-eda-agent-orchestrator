@@ -198,5 +198,38 @@
 
 1. 验证库检索 → 放置 → 设置位号/参数的完整调用（需要客户端已登录）
 2. 打通后产出最小电路（555 + Type-C 充电），再跑 ERC / 网表 / BOM 三件套
+
+## 10. P2–P5 落地记录（2026-12-27，真机实测）
+
+### 10.1 与提纲的偏差（如实记录）
+
+| 提纲写法 | 实际实现 | 偏差原因 |
+|---|---|---|
+| P2「新增白名单操作 `validate_file` / `sch_drc` / `pcb_drc` / `netcheck`」 | 统一入口 `POST /api/tasks/:id/checks`（`kinds: ['format'\|'erc'\|'drc'\|'netcheck']`） | `format validate` 是 CLI 子命令而非编辑器 API，做成白名单 operation 会把 CLI 与 invoke 两条链路混在一起；统一成一个校验入口后，逐项留痕与报告落盘只需实现一次 |
+| P3「板框锁定」 | 记为 skipped | 客户端无板框读取接口（只有 `zoomToBoardOutline`），无法取到可锁定的数值 |
+
+### 10.2 P2 出口判据证据
+
+对真实生成的 eprj3 页面 `.../sch/Schematic1_1/P1.esch2`（2132 行）执行 `format validate`：
+`ok: true`，`error: 0`，`warning: 1`（`COMPANION_MISSING`：页面缺 CANVAS 记录），`info: 1`（`REF_UNVERIFIABLE`）。
+反例：写坏一份 `.esch2` 后 `format.ok = false` 且 `problems` 非空。
+
+### 10.3 P3 真机改版（本轮补齐）
+
+- 新增 `server/src/modules/revision/revise.ts`：编辑器内按位号定位图元 → `sch_PrimitiveComponent.modify(id, { name })` → 导出网表 → 差分 → 锁定项校验
+- 新增 `POST /api/tasks/:id/revise`；位号不存在时直接报错（502 `EXECUTION_ERROR`），不静默跳过
+- 生成结果补回工程落盘路径（编辑器 `getCurrentProjectInfo` 给出候选，服务端 `fs` 复核），打通 generate → revise
+- 判据（`node server/scripts/smoke/p3-revise.mjs`，11 项断言全通过）：
+  - R1 回读 `1.2k → 1.5k`
+  - 改后网表差分 `changeCount = 0`（只改值不改拓扑）
+  - 锁定 21 项全部保持
+  - 反例 `R99` 被拒
+
+### 10.4 P5 模型接入（本轮补齐）
+
+- 供应商扩到 5 家（openai / deepseek / moonshot / zhipu / qwen），共用 OpenAI 兼容适配器；缺 key 时 `configured=false` 并写明原因
+- 新增 `POST /api/tasks/:id/spec`：真实调用模型做需求抽取 → `validateSpec` 严格校验 → 写 `model_runs` 留痕；抽取不完整返回 400 + issues + 模型原文预览
+- 判据（`node server/scripts/smoke/p5-spec.mjs`，12 项断言全通过）：围栏/寒暄/纯 JSON 均可解析；空内容、无 JSON、未闭合、非法 JSON 一律 422；无密钥时 `/spec` 返回 409 `PROVIDER_NOT_CONFIGURED`
+- 未完成：真实模型跑批记录（本机无任何 `*_API_KEY`），矩阵如实记 skipped
 3. 稳定后把生成结果固化为 eprj3 源码（`.esch2` + 工程内库文件），用 `format validate` 做门禁
 

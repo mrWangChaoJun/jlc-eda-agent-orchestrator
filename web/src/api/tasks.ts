@@ -111,3 +111,75 @@ export function formatDuration(step: TaskStepRow): string {
   const end = step.endedAt ? new Date(step.endedAt).getTime() : Date.now();
   return `${Math.max(0, end - start)} ms`;
 }
+
+// ------- 设计链路：需求抽取（大模型）/ 生成 / 改版 -------
+
+export interface CircuitSpec {
+  name: string;
+  inputVoltage: number;
+  batteryNominalVoltage: number;
+  chargeCurrentMa: number;
+  chargeIndicator: boolean;
+  breathIndicator: boolean;
+  pcbLayers?: number;
+}
+
+export interface ProviderStatus {
+  name: string;
+  model: string;
+  configured: boolean;
+  reason: string;
+}
+
+export interface CheckSection {
+  kind: string;
+  ok: boolean;
+  detail: Record<string, unknown>;
+}
+
+export interface GenerationSummary {
+  project: { name: string; uuid: string; pageUuid: string; path: string | null };
+  components: number;
+  netCount: number;
+  unmappedPins: { designator: string; pins: string[] }[];
+  erc: CheckSection;
+  drc: CheckSection | null;
+  netcheck: CheckSection | null;
+  artifacts: { kind: string; row: ArtifactRow }[];
+  passed: boolean;
+  durationMs: number;
+}
+
+export interface ReviseSummary {
+  applied: { designator: string; before: string; after: string }[];
+  sessionId: string;
+  netlistArtifact: ArtifactRow | null;
+  diff: { diff: { summary: { changed: boolean; changeCount: number } } } | null;
+  verify: { ok: boolean; conflicts: unknown[] } | null;
+}
+
+export async function listProviders(token: string): Promise<ProviderStatus[]> {
+  const data = await apiFetch<{ items: ProviderStatus[] }>('/eval/providers', { token });
+  return data.items;
+}
+
+export async function extractSpec(token: string, taskId: string, prompt: string, provider?: string): Promise<CircuitSpec> {
+  const data = await apiFetch<{ spec: CircuitSpec }>(`/tasks/${taskId}/spec`, {
+    method: 'POST',
+    token,
+    body: provider ? { prompt, provider } : { prompt },
+  });
+  return data.spec;
+}
+
+export async function generateSchematic(token: string, taskId: string, spec: CircuitSpec): Promise<GenerationSummary> {
+  return apiFetch<GenerationSummary>(`/tasks/${taskId}/generate`, { method: 'POST', token, body: { spec } });
+}
+
+export async function reviseDesign(
+  token: string,
+  taskId: string,
+  payload: { projectPath: string; documentUuid?: string; changes: { designator: string; value: string }[]; baselineArtifactId?: string },
+): Promise<ReviseSummary> {
+  return apiFetch<ReviseSummary>(`/tasks/${taskId}/revise`, { method: 'POST', token, body: payload });
+}

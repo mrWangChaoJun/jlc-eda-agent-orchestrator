@@ -68,16 +68,63 @@ class OpenAiCompatibleProvider implements ModelProvider {
   }
 }
 
-/** 首发只接 OpenAI 兼容端点；扩到其他厂商时只需在此追加同名构造即可。 */
-export function listProviders(): readonly OpenAiCompatibleProvider[] {
+interface ProviderSpec {
+  readonly name: string;
+  readonly baseUrl: string;
+  readonly apiKey: string | undefined;
+  readonly model: string;
+}
+
+function env(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value && value.length > 0 ? value : undefined;
+}
+
+/**
+ * 供应商清单（均为 OpenAI 兼容端点，因此共用一个适配器实现）。
+ * 事实约束：密钥一律来自环境变量；缺 key 的供应商 status().configured = false，
+ * 矩阵会记 skipped 并写明原因，不会拿"假响应"凑一条通过记录。
+ */
+function providerSpecs(): readonly ProviderSpec[] {
   return [
-    new OpenAiCompatibleProvider(
-      'openai-compatible',
-      process.env.OPENAI_BASE_URL?.trim() || 'https://api.openai.com/v1',
-      process.env.OPENAI_API_KEY?.trim(),
-      process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini',
-    ),
+    {
+      name: 'openai',
+      baseUrl: env('OPENAI_BASE_URL') ?? 'https://api.openai.com/v1',
+      apiKey: env('OPENAI_API_KEY'),
+      model: env('OPENAI_MODEL') ?? 'gpt-4o-mini',
+    },
+    {
+      name: 'deepseek',
+      baseUrl: env('DEEPSEEK_BASE_URL') ?? 'https://api.deepseek.com/v1',
+      apiKey: env('DEEPSEEK_API_KEY'),
+      model: env('DEEPSEEK_MODEL') ?? 'deepseek-chat',
+    },
+    {
+      name: 'moonshot',
+      baseUrl: env('MOONSHOT_BASE_URL') ?? 'https://api.moonshot.cn/v1',
+      apiKey: env('MOONSHOT_API_KEY'),
+      model: env('MOONSHOT_MODEL') ?? 'moonshot-v1-8k',
+    },
+    {
+      name: 'zhipu',
+      baseUrl: env('ZHIPU_BASE_URL') ?? 'https://open.bigmodel.cn/api/paas/v4',
+      apiKey: env('ZHIPU_API_KEY'),
+      model: env('ZHIPU_MODEL') ?? 'glm-4-flash',
+    },
+    {
+      name: 'qwen',
+      baseUrl: env('QWEN_BASE_URL') ?? 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      apiKey: env('QWEN_API_KEY'),
+      model: env('QWEN_MODEL') ?? 'qwen-plus',
+    },
   ];
+}
+
+/** 首发只接 OpenAI 兼容端点；扩到其他厂商时只需在上面的清单里追加一条。 */
+export function listProviders(): readonly OpenAiCompatibleProvider[] {
+  return providerSpecs().map(
+    (spec) => new OpenAiCompatibleProvider(spec.name, spec.baseUrl, spec.apiKey, spec.model),
+  );
 }
 
 export function providerStatuses(): readonly ProviderStatus[] {
