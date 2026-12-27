@@ -4,6 +4,7 @@ import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { authRouter } from './modules/auth/routes.js';
 import { edaRouter } from './modules/eda/routes.js';
 import { healthRouter } from './modules/health/routes.js';
+import { tasksRouter } from './modules/tasks/routes.js';
 
 export function createApp(): Express {
   const app = express();
@@ -26,6 +27,7 @@ export function createApp(): Express {
   app.use('/api', healthRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/eda', edaRouter);
+  app.use('/api/tasks', tasksRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
