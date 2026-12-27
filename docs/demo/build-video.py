@@ -31,14 +31,15 @@ LINE_H = 23
 FONT_PATH = "/System/Library/Fonts/Hiragino Sans GB.ttc"
 
 STEPS = [
-    ("[1/8] P1 负例：外键 / 状态机并发 / 异常留痕 / 路径穿越 / 越权", "node server/scripts/smoke/p1-negative.mjs"),
-    ("[2/8] 三件套与证据链：网表 / BOM / Gerber + 哈希篡改检出", "node server/scripts/smoke/p1-evidence.mjs"),
-    ("[3/8] case-generate：一句话需求 → 原理图 → ERC → 网表/BOM → 验收表", "node server/scripts/smoke/p4-generate.mjs"),
-    ("[4/8] case-revise：改值 + 新增去耦电容 + 位置/网络约束", "node server/scripts/smoke/p3-revise.mjs"),
-    ("[5/8] case-repair：断线 + 错接 + 封装错配 → 定点修复 → 基线零差异", "node server/scripts/smoke/p2-repair.mjs"),
-    ("[6/8] 板框改版：80mm → 85mm → 80mm + DRC 不新增问题", "node server/scripts/smoke/p3-board.mjs"),
-    ("[7/8] 模型接入：需求抽取解析/校验 + 无密钥时必须如实拒绝", "node server/scripts/smoke/p5-spec.mjs"),
-    ("[8/8] 本地桩矩阵：真实 HTTP 调用 + 需求不一致反例 + 真机生成", "node server/scripts/smoke/p5-provider-stub.mjs"),
+    ("[1/9] P1 负例：外键 / 状态机并发 / 异常留痕 / 路径穿越 / 越权", "node server/scripts/smoke/p1-negative.mjs"),
+    ("[2/9] 三件套与证据链：网表 / BOM / Gerber + 哈希篡改检出", "node server/scripts/smoke/p1-evidence.mjs"),
+    ("[3/9] case-generate：一句话需求 → 原理图 → ERC → 网表/BOM → 验收表", "node server/scripts/smoke/p4-generate.mjs"),
+    ("[4/9] case-revise：改值 + 新增去耦电容 + 位置/网络约束", "node server/scripts/smoke/p3-revise.mjs"),
+    ("[5/9] case-repair：断线 + 错接 + 封装错配 → 定点修复 → 基线零差异", "node server/scripts/smoke/p2-repair.mjs"),
+    ("[6/9] 板框改版：80mm → 85mm → 80mm + DRC 不新增问题", "node server/scripts/smoke/p3-board.mjs"),
+    ("[7/9] 模型接入：需求抽取解析/校验 + 漏字段必须如实拒绝", "node server/scripts/smoke/p5-spec.mjs"),
+    ("[8/9] 本地桩矩阵：真实 HTTP 调用 + 需求不一致反例 + 真机生成", "node server/scripts/smoke/p5-provider-stub.mjs"),
+    ("[9/9] 真实厂商矩阵：qwen 真实调用并落库 + 端点不可达反例", "node server/scripts/smoke/p5-provider-real.mjs"),
 ]
 
 HEADER = [

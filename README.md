@@ -47,6 +47,11 @@ npm install
 npm run dev               # http://localhost:5173
 ```
 
+模型供应商（可选，用于 `/spec` 与真实矩阵）：在 `server/.env` 里填任一家的 `*_API_KEY` 即可启用。
+阿里云百炼（DashScope）用 `QWEN_API_KEY`（密钥形如 `sk-...`，端点默认走 OpenAI 兼容模式
+`https://dashscope.aliyuncs.com/compatible-mode/v1`，模型默认 `qwen-plus`）；缺 key 的供应商在
+`/api/eval/providers` 与矩阵里一律如实记 `skipped`，不会伪造通过。真实密钥只写本地 `.env`，`.gitignore` 已排除。
+
 后端接口：
 
 | 方法 | 路径 | 说明 |
@@ -76,7 +81,7 @@ npm run dev               # http://localhost:5173
 | GET | `/api/eval/providers` | 模型供应商配置状态（openai / deepseek / moonshot / zhipu / qwen） |
 | POST | `/api/eval/matrix` | 真实模型抽取并核对需求后才跑生成；未配置密钥的供应商记 skipped |
 
-八个可复现冒烟脚本（真机 + 负例，跑完自动清理测试数据）：
+九个可复现冒烟脚本（真机 + 负例，跑完自动清理测试数据）：
 
 ```bash
 npm --prefix server run build
@@ -86,17 +91,18 @@ node server/scripts/smoke/p4-generate.mjs   # case-generate + ERC/netcheck + 验
 node server/scripts/smoke/p3-revise.mjs     # 改值 + 新增 C4 + 位置/网络约束 + 反例
 node server/scripts/smoke/p2-repair.mjs     # 断线/错接/封装错配修复 + 基线零差异
 node server/scripts/smoke/p3-board.mjs      # 板框 80→85→80mm + 约束 + DRC 不新增问题
-node server/scripts/smoke/p5-spec.mjs       # 模型输出解析/校验 + 无密钥 409
+node server/scripts/smoke/p5-spec.mjs       # 模型输出解析/校验；漏字段必须如实 400
 node server/scripts/smoke/p5-provider-stub.mjs  # 本地桩：真实 HTTP + 矩阵反例 + model_runs
+node server/scripts/smoke/p5-provider-real.mjs  # 真实厂商矩阵：需至少一家 *_API_KEY（缺则如实失败）
 ```
 
-也可以一次跑完八段：`bash docs/demo/demo.sh`。
+也可以一次跑完九段：`bash docs/demo/demo.sh`（最后一段需要至少一家真实厂商密钥）。
 
 演示视频与演示脚本：
 
-- [demo.mp4](docs/demo/demo.mp4)：八段真机执行的原始输出回放（323s，1280×720，135 项断言全部 `pass: true`），`t=` 为每行真实产生的时间
-- `bash docs/demo/demo.sh`：一次跑完同样的八段演示；任何失败都会中断
-- `python3 docs/demo/build-video.py`：重新执行八段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
+- [demo.mp4](docs/demo/demo.mp4)：九段真机执行的原始输出回放（375s，1280×720，163 项断言全部 `pass: true`，零失败行），`t=` 为每行真实产生的时间
+- `bash docs/demo/demo.sh`：一次跑完同样的九段演示；任何失败都会中断（不跳过、不改写成通过）
+- `python3 docs/demo/build-video.py`：重新执行九段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
 
 ## 四、当前状态
 
@@ -108,9 +114,10 @@ node server/scripts/smoke/p5-provider-stub.mjs  # 本地桩：真实 HTTP + 矩�
 - ✅ P3 增量改版：封装 / 关键网络 / 元件位置 / 铜层数 / 矩形板框约束；R1 改值、新增 C4、板框加宽 5mm 均有真机写入与反例
 - ✅ P4 case-generate：Type-C + TP4056 充电 + NE555 呼吸灯，16 器件 / 14 网络，ERC 0 error、网表检查 0 error，自动产出网表、BOM 与验收表；工程路径可直接接 `/revise` 与 `/repair`
 - ✅ P5 模型接入：5 家 OpenAI 兼容供应商；`/spec` 与矩阵都真实调用模型并写 `model_runs`，矩阵只有在抽取结果与需求一致后才生成，杜绝“贴供应商标签的假通过”
+- ✅ 真实厂商记录（qwen / 阿里云百炼 DashScope）：`qwen-plus` 真实调用 252 prompt + 78 completion tokens、时延 2033ms，矩阵 `PASS`，产物与验收表可核对；其余 4 家因无密钥如实 `skipped`
 - ✅ 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4，展示判定、器件/网络、检查与工程路径
-- ✅ 演示材料：八段真机演示脚本与原始输出回放视频（含 P1 负例段）
-- ⏳ PCB 布局/布线由人工完成；真实厂商矩阵待 API Key；LangGraph 编排与生产部署未接入
+- ✅ 演示材料：九段真机演示脚本与原始输出回放视频（含 P1 负例段与真实厂商段）
+- ⏳ PCB 布局/布线由人工完成；其余 4 家厂商待 API Key；LangGraph 编排与生产部署未接入
 
 ## 五、目标验收表（2026-12-27 实测）
 
@@ -124,16 +131,18 @@ node server/scripts/smoke/p5-provider-stub.mjs  # 本地桩：真实 HTTP + 矩�
 | case-revise：新增去耦电容 | C4 100nF 接 BAT+ / GND | 差异恰好为新增 C4 及两个预期网络成员；无其它元件、封装或引脚变化；ERC/netcheck 通过；重复位号被拒 | ✅ 通过 |
 | case-revise：板框 | 示例工程副本板宽加 5mm | 80→85→80mm；82 项约束全复核；未带获批覆盖值时报板框冲突；改版前后 DRC 分类计数一致 | ✅ 几何与增量检查通过（示例基线并非零 DRC） |
 | case-repair | 注入 R5.1 断线、R5.2 错接 GND、R1 异封装 | 修复前检出两类引脚差异和 1 处封装差异；定点修复后与基线零差异，ERC/netcheck 通过；重复执行幂等；整体删元件返回 `REPAIR_UNSUPPORTED` | ✅ 通过（限定可判定差异） |
-| 模型接入：无密钥 | 未配置任何 `*_API_KEY` | 5 家供应商如实未配置；`/spec` 409；矩阵 skipped | ✅ 拒绝伪造通过 |
+| 模型接入：无密钥 | 未配置任何 `*_API_KEY` | 5 家供应商如实未配置；`/spec` 409；矩阵全 skipped | ✅ 拒绝伪造通过 |
 | 模型接入：本地桩矩阵 | 本地 OpenAI 兼容 HTTP 桩 | 需求不一致时生成前失败且零产物；一致时真实调用模型、写 `model_runs`、真机生成并进入验收表 | ✅ 链路通过（不代表真实厂商） |
+| 真实厂商：qwen（阿里云百炼） | `qwen-plus`，矩阵需求与原需求一致 | `model_runs` 记录 252 prompt / 78 completion tokens、时延 2033ms；矩阵 `PASS`、矩阵任务 39.3s；产物网表/BOM 带 sha256；验收表出现该厂商 `case-generate` + `qwen` + `qwen-plus` = PASS 的行 | ✅ 通过（26 断言，`p5-provider-real.mjs`） |
+| 真实厂商反例：端点不可达 | 配置了 key 但 base url 指向死端口 | 该供应商 `failed`（不是 skipped、不是 passed），原因 `fetch failed`；无产物、无 PASS 的 `eval_results`、无伪造 token 用量 | ✅ 通过 |
 
 ## 六、明确未覆盖（如实声明）
 
 1. **PCB 布局与布线**：按既定决策由人工完成；本仓库可读取/修改矩形板框、跑 DRC 并导出已有 PCB 的 Gerber，但不自动布局布线。
 2. **修复范围**：只自动修复基线已有元件的引脚网络差异，以及可凭 LCSC 料号还原的封装错配；元件整体增删、非矩形板框和任意人工拓扑变更不做猜测性修复。
-3. **真实模型跑批记录**：5 家适配器和真实调用矩阵已实现，本地桩链路已验证；本机没有任何 `*_API_KEY`，真实厂商仍全部 skipped。配置 key 后才能产出对应厂商记录。
+3. **真实模型跑批记录**：5 家适配器与真实调用矩阵已实现；**qwen（阿里云百炼 DashScope）已产出真实记录**（`qwen-plus`，见验收表）。其余 4 家（openai / deepseek / moonshot / zhipu）本机无密钥，仍如实 `skipped`；配置对应 key 后跑 `node server/scripts/smoke/p5-provider-real.mjs` 即可补齐。
 4. **LangGraph 编排与生产部署**：未接入；当前是确定性服务端编排 + 真实模型需求抽取，证据留痕、状态机和产物哈希可复用。
-5. **演示视频性质**：`docs/demo/demo.mp4` 是八段真机冒烟原始输出按真实时间轴的回放，不是屏幕录制、无旁白；`bash docs/demo/demo.sh` 可现场复现。
+5. **演示视频性质**：`docs/demo/demo.mp4` 是九段真机冒烟原始输出按真实时间轴的回放，不是屏幕录制、无旁白；`bash docs/demo/demo.sh` 可现场复现（最后一段需要至少一家真实厂商密钥）。
 
 ## 七、待补齐（阻塞项）
 
@@ -141,4 +150,4 @@ node server/scripts/smoke/p5-provider-stub.mjs  # 本地桩：真实 HTTP + 矩�
 2. Agent 服务形态：LangGraph 官方云 / 自有云主机自托管
 3. 生产 Postgres 连接串与账号权限
 4. `LANGSMITH_API_KEY`、`LANGGRAPH_CLOUD_LICENSE_KEY`（若走自托管生产）
-5. 模型 API Key（至少一家，建议 2–3 家）
+5. 其余厂商模型 API Key（openai / deepseek / moonshot / zhipu，用于补齐各自一条真实记录）

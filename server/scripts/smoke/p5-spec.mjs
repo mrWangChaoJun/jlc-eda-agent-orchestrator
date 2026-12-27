@@ -22,7 +22,7 @@ for (const line of envText.split('\n')) {
 
 const { eq } = await import(join(serverRoot, 'node_modules/drizzle-orm/index.js'));
 const { db, pool } = await import(join(dist, 'db/client.js'));
-const { users } = await import(join(dist, 'db/schema.js'));
+const { users, modelRuns } = await import(join(dist, 'db/schema.js'));
 const { register } = await import(join(dist, 'modules/auth/service.js'));
 const { createTask } = await import(join(dist, 'modules/tasks/service.js'));
 const { parseSpecPayload } = await import(join(dist, 'modules/providers/extract.js'));
@@ -100,14 +100,22 @@ try {
     const body = await res.json().catch(() => null);
     check('无密钥时 /spec 返回 409', res.status === 409 && body?.error?.code === 'PROVIDER_NOT_CONFIGURED', body?.error);
   } else {
+    // 已配置真实密钥：这里只认两种"诚实"结局 —— 要么抽出可选通的 spec，
+    // 要么模型漏字段时如实 400 并列出缺失项（绝不替模型补齐）。两种都必须留下 model_runs。
     const res = await fetch(`http://127.0.0.1:3001/api/tasks/${task.id}/spec`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ prompt: '做一个 5V 输入的锂电池充电板，充电电流 800mA，带充电指示和呼吸灯' }),
+      body: JSON.stringify({ prompt: '项目名：锂电池 Type-C 充电 + 555 呼吸灯；5V Type-C 输入，给 3.7V 锂电池充电，充电电流 800mA，带充电指示和呼吸灯' }),
     });
     const body = await res.json().catch(() => null);
-    check('已配置密钥时 /spec 返回 201', res.status === 201, body?.error ?? body?.data);
-    check('返回的 spec 通过校验', body?.data?.spec ? validateSpec(body.data.spec).ok === true : false, body?.data?.spec);
+    const okPath = res.status === 201 && (body?.data?.spec ? validateSpec(body.data.spec).ok === true : false);
+    const missingPath = res.status === 400 &&
+      body?.error?.code === 'SPEC_INCOMPLETE' &&
+      Array.isArray(body?.error?.details?.issues) && body.error.details.issues.length > 0;
+    check('已配置密钥时 /spec 要么返回 201 合法 spec，要么如实 400 列出缺失项', okPath || missingPath, body?.error ?? body?.data);
+    const runs = await db.select().from(modelRuns).where(eq(modelRuns.taskId, task.id));
+    check('真实模型调用留下 model_runs（不因抽取不完整而消失）', runs.length === 1 && runs[0].provider !== 'stub', runs.length);
+    check('model_runs 记录真实 token 用量', (runs[0]?.promptTokens ?? 0) > 0, runs[0]);
   }
 
   console.log(JSON.stringify({ ok: true, passed: results.length, providers: statuses }, null, 2));

@@ -76,6 +76,11 @@ const child = spawn(process.execPath, ['dist/index.js'], {
     OPENAI_BASE_URL: `http://127.0.0.1:${stubPort}/v1`,
     OPENAI_API_KEY: 'stub-key-not-a-real-secret',
     OPENAI_MODEL: 'stub-model-1',
+    // 本脚本只验证桩链路：其他厂商的 key 一律清空，避免本机真实密钥把"其余 skipped"断言变成偶发失败。
+    DEEPSEEK_API_KEY: '',
+    MOONSHOT_API_KEY: '',
+    ZHIPU_API_KEY: '',
+    QWEN_API_KEY: '',
     NODE_ENV: 'test',
   },
   stdio: ['ignore', 'pipe', 'pipe'],

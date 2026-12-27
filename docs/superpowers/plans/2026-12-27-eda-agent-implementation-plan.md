@@ -1,6 +1,6 @@
 # 实施计划：从一句话到可制造工程的 EDA 设计 Agent
 
-- 状态：实施中（计划内可执行项已落地；真实厂商矩阵仍待 API Key）
+- 状态：实施中（P0–P5 计划内可执行项已落地；qwen 真实厂商记录已产出，其余 4 家待 API Key）
 - 日期：2026-12-27
 - 对应设计：[2026-12-27-eda-design-agent-design.md](../specs/2026-12-27-eda-design-agent-design.md)
 - 已确认前置决策：①**沿用现有仓库**（不新建、不迁移）；②`case-generate` 只承诺"锂电池 Type-C + 555 呼吸灯"；③PCB 布局允许人工拖拽后由 Agent 续做
@@ -236,10 +236,12 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 
 - 供应商扩到 5 家（openai / deepseek / moonshot / zhipu / qwen），共用 OpenAI 兼容适配器；缺 key 时 `configured=false` 并写明原因
 - 新增 `POST /api/tasks/:id/spec`：真实调用模型做需求抽取 → `validateSpec` 严格校验 → 写 `model_runs` 留痕；抽取不完整返回 400 + issues + 模型原文预览
-- 判据（`node server/scripts/smoke/p5-spec.mjs`，12 项断言全通过）：围栏/寒暄/纯 JSON 均可解析；空内容、无 JSON、未闭合、非法 JSON 一律 422；无密钥时 `/spec` 返回 409 `PROVIDER_NOT_CONFIGURED`
+- 判据（`node server/scripts/smoke/p5-spec.mjs`，14 项断言全通过）：围栏/寒暄/纯 JSON 均可解析；空内容、无 JSON、未闭合、非法 JSON 一律 422；无密钥时 `/spec` 返回 409 `PROVIDER_NOT_CONFIGURED`；已配置密钥时只认两种诚实结局（201 + 合法 spec，或 400 列出缺失项），且必须有 `model_runs` 真实 token 留痕
 - 矩阵已改为真实模型调用：抽取结果与矩阵需求不一致时，在 EDA 生成前失败；一致后才用同一 spec 生成并记录 `model_runs`，不再只贴供应商标签
-- 未完成：真实厂商跑批记录（本机无任何 `*_API_KEY`），真实供应商仍如实 skipped
-- 本地桩验证 `p5-provider-stub.mjs`：19 项断言覆盖 `/spec`、矩阵需求不一致反例、真实 HTTP 调用、真机生成、独立 `model_runs` 与验收表；不代表任何真实厂商
+- **真实厂商记录（qwen / 阿里云百炼 DashScope）**：`p5-provider-real.mjs` 26 项断言全通过；`qwen-plus` 真实调用 prompt 252 / completion 78 tokens、时延 2033ms，矩阵 `PASS`（任务耗时 39.3s），产物网表/BOM 带 sha256，验收表出现该厂商 PASS 行
+- 反例（同脚本内）：把 deepseek 配成"有 key 但 base url 指向死端口"，矩阵必须 `failed` 且原因 `fetch failed`，不得 skipped、不得 PASS、无产物、无伪造 token 用量
+- 本地桩验证 `p5-provider-stub.mjs`：19 项断言覆盖 `/spec`、矩阵需求不一致反例、真实 HTTP 调用、真机生成、独立 `model_runs` 与验收表；不代表任何真实厂商。为避免本机真实密钥让"其余 skipped"断言偶发失败，桩测试在子进程里显式清空其他厂商 key
+- 未完成：其余 4 家（openai / deepseek / moonshot / zhipu）仍无密钥，如实 skipped；配置对应 key 后重跑 `p5-provider-real.mjs` 即可各补一条真实记录
 
 ### 10.5 case-repair 自动修复
 
@@ -249,10 +251,10 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 
 ### 10.6 交付物与回归
 
-- 演示视频 `docs/demo/demo.mp4`：八段真机冒烟、135 项断言（17+14+9+34+17+13+12+19）的原始输出按真实时间轴回放（323s，1280×720），每段都有 `[exit] 0`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
+- 演示视频 `docs/demo/demo.mp4`：九段真机冒烟、163 项断言（17+14+9+34+17+13+14+19+26）的原始输出按真实时间轴回放（375s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
 - 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4；服务端验收表包含 generate/revise/repair 评测、DRC 列与产物哈希
 - 三件套冒烟增加 Gerber ZIP 文件头与非空检查；网表/BOM/Gerber 各有步骤、工具调用和 sha256 证据
 - 真机踩坑：`openDocument` 偶发空 tabId 需有限重试；`pcb_PrimitivePolyline.getAll('', 11)` 会漏板框，必须全量读取后按 layer 11 过滤；多子部件位号相同，位置锁必须带 `primitiveId`
 
-仍需外部输入的出口项：①“每家真实厂商一条可复现记录”，需配置 `OPENAI_/DEEPSEEK_/MOONSHOT_/ZHIPU_/QWEN_API_KEY` 后运行矩阵；②生成案例的人工 PCB 布局/布线产物，只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过。前者代码已就绪，后者属于既定人工范围。
+仍需外部输入的出口项：①其余 4 家的“每家一条可复现记录”，需配置 `OPENAI_/DEEPSEEK_/MOONSHOT_/ZHIPU_API_KEY` 后重跑 `p5-provider-real.mjs`（qwen 已产出真实记录，链路已验证）；②生成案例的人工 PCB 布局/布线产物，只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过。前者代码已就绪，后者属于既定人工范围。
 
