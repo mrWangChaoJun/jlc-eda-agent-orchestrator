@@ -178,3 +178,25 @@
 - 不做多层板生成
 - 不做对话式闲聊界面
 - 不做器件库维护后台
+
+## 9. P4 调研记录（2026-12-27，真机实测）
+
+已完成（可复现）：`createProject(..., 'eprj3')` → `openProject(uuid)` → `createSchematic()` → `dmt_EditorControl.openDocument/activateDocument/waitForDocumentReady` 全链路可用，工程目录会生成 `<Name>/<Name>.eprj3` 与 `eprj3-intro.md`。
+
+关键事实与障碍：
+
+| 项 | 实测结论 |
+|---|---|
+| 客户端模式 | `mode query` = `HALF_OFFLINE`，因此本地 eprj3 工程创建生效 |
+| 未打开工程时建原理图 | `createSchematic()` 返回 `undefined`；必须先 `openProject` 并等待就绪 |
+| 本地器件库 | `~/Documents/LCEDA-Pro/libraries` 为 0 字节空目录，无离线器件可用 |
+| 放置器件接口 | `SCH_SourcePrimitiveComponent.addFromLibraryFile` 标记 `@alpha`，help 查不到签名，"运行时可用性以实际调用为准" |
+| 库检索接口 | 存在 `ILIB_DeviceBatchSearch*` 等类型，说明有器件库检索能力，但需登录态/网络，未验证 |
+| 板框 | 无读接口（仅 `zoomToBoardOutline`），P3 已把板框锁定标为 skipped |
+
+下一步（按"先 API 打通，再固化源码"路线）：
+
+1. 验证库检索 → 放置 → 设置位号/参数的完整调用（需要客户端已登录）
+2. 打通后产出最小电路（555 + Type-C 充电），再跑 ERC / 网表 / BOM 三件套
+3. 稳定后把生成结果固化为 eprj3 源码（`.esch2` + 工程内库文件），用 `format validate` 做门禁
+
