@@ -29,8 +29,9 @@ docs/     设计说明与实施计划（superpowers/specs、superpowers/plans）
 ## 三、本地启动
 
 ```bash
-# 1) 数据库（需已安装 Docker）
-cd server && docker compose up -d
+# 1) 数据库（二选一）
+#   macOS 本地：brew install postgresql@16 && brew services start postgresql@16
+#   Docker   ：cd server && docker compose up -d
 
 # 2) 后端
 cd server
