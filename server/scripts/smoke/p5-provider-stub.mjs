@@ -28,7 +28,7 @@ for (const line of envText.split('\n')) {
 
 const { eq } = await import(join(serverRoot, 'node_modules/drizzle-orm/index.js'));
 const { db, pool } = await import(join(dist, 'db/client.js'));
-const { users, modelRuns } = await import(join(dist, 'db/schema.js'));
+const { users, modelRuns, artifacts } = await import(join(dist, 'db/schema.js'));
 const { register } = await import(join(dist, 'modules/auth/service.js'));
 const { createTask } = await import(join(dist, 'modules/tasks/service.js'));
 const { validateSpec } = await import(join(dist, 'modules/generate/spec.js'));
@@ -124,6 +124,38 @@ try {
   check('写入了 model_runs 留痕', rows.length === 1, rows.length);
   check('留痕含 token 用量', rows[0]?.promptTokens === 123 && rows[0]?.completionTokens === 45, rows[0]);
   check('留痕供应商与模型正确', rows[0]?.provider === 'openai' && rows[0]?.model === 'stub-model-1', rows[0]);
+
+  // 矩阵反例：桩返回 800mA，而矩阵需求是 900mA，必须在生成前失败，不能贴标签跑通。
+  const mismatchRes = await fetch('http://127.0.0.1:3002/api/eval/matrix', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ spec: { ...SPEC, chargeCurrentMa: 900 } }),
+  });
+  const mismatchBody = await mismatchRes.json().catch(() => null);
+  const mismatch = mismatchBody?.data?.entries?.find((item) => item.provider === 'openai');
+  check('矩阵需求不一致时真实失败', mismatchRes.status === 201 && mismatch?.status === 'failed', mismatchBody?.data);
+  check('需求不一致不会进入 EDA 生成', typeof mismatch?.reason === 'string' && mismatch.reason.includes('不一致'), mismatch);
+  const mismatchArtifacts = await db.select().from(artifacts).where(eq(artifacts.taskId, mismatch.taskId));
+  check('失败矩阵没有生成产物', mismatchArtifacts.length === 0, mismatchArtifacts);
+
+  // 正常路径：模型真实被调用且抽取一致后，才执行同一 spec 的真机生成。
+  const matrixRes = await fetch('http://127.0.0.1:3002/api/eval/matrix', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ spec: SPEC }),
+  });
+  const matrixBody = await matrixRes.json().catch(() => null);
+  const matrixEntry = matrixBody?.data?.entries?.find((item) => item.provider === 'openai');
+  check('矩阵正常路径返回 201', matrixRes.status === 201, matrixBody?.data);
+  check('真实模型调用后矩阵才通过', matrixEntry?.status === 'passed' && matrixEntry?.specExtracted === true, matrixEntry);
+  check('矩阵记录模型耗时', typeof matrixEntry?.modelLatencyMs === 'number', matrixEntry);
+  check('桩共收到三次真实 HTTP 调用', requestCount === 3, requestCount);
+  check('其余未配置供应商仍 skipped', matrixBody?.data?.entries?.filter((item) => item.provider !== 'openai').every((item) => item.status === 'skipped'), matrixBody?.data?.entries);
+  const matrixRuns = await db.select().from(modelRuns).where(eq(modelRuns.taskId, matrixEntry.taskId));
+  check('矩阵任务独立留痕 model_runs', matrixRuns.length === 1 && matrixRuns[0].provider === 'openai', matrixRuns);
+  const acceptanceRes = await fetch(`http://127.0.0.1:3002/api/tasks/${matrixEntry.taskId}/acceptance`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const acceptance = await acceptanceRes.json().catch(() => null);
+  check('矩阵任务验收表包含真实供应商记录', acceptanceRes.status === 200 && acceptance?.data?.markdown.includes('| case-generate | openai | stub-model-1 | PASS |'), acceptance?.data?.markdown);
 
   console.log(JSON.stringify({ ok: true, passed: results.length, results }, null, 2));
   console.log('[smoke] P5 供应商链路（本地桩）OK');

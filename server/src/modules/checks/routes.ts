@@ -58,6 +58,7 @@ checksRouter.post(
       sourceFile: optionalString(body.sourceFile, 'sourceFile'),
       sessionId,
       documentUuid: optionalString(body.documentUuid, 'documentUuid'),
+      pcbDocumentUuid: optionalString(body.pcbDocumentUuid, 'pcbDocumentUuid'),
       netlistArtifactId: optionalString(body.netlistArtifactId, 'netlistArtifactId'),
     };
 

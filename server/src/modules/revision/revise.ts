@@ -6,7 +6,10 @@ import { closeSession, openSession, requireOwnedSession } from '../eda/session.j
 import { diffArtifacts } from './service.js';
 import { verifyConstraints } from './constraints.js';
 import type { ArtifactRow, TaskStepRow } from '../tasks/types.js';
-import type { ConstraintConflict } from './types.js';
+import type { ConstraintConflict, NetlistDiff } from './types.js';
+import { runCheckReport } from '../checks/service.js';
+import type { CheckReport } from '../checks/types.js';
+import { recordCaseResult } from '../eval/record.js';
 
 export interface ReviseChange {
   readonly designator: string;
@@ -65,6 +68,34 @@ export interface ReviseResult {
     readonly checkedCount: number;
     readonly skipped: readonly { readonly kind: string; readonly reason: string }[];
   } | null;
+  readonly checks: CheckReport;
+  readonly passed: boolean;
+}
+
+function isExpectedDiff(diff: NetlistDiff | undefined, added: ReviseResult['added']): boolean {
+  if (!diff) return false;
+  if (diff.componentsRemoved.length > 0 || diff.footprintChanged.length > 0 || diff.pinNetChanged.length > 0 ||
+      diff.netsAdded.length > 0 || diff.netsRemoved.length > 0) return false;
+  const expectedComponents = added.map((item) => item.designator).sort();
+  if (JSON.stringify([...diff.componentsAdded].sort()) !== JSON.stringify(expectedComponents)) return false;
+
+  const expectedMembers = new Map<string, string[]>();
+  for (const component of added) {
+    for (const pin of component.pins) {
+      const members = expectedMembers.get(pin.net) ?? [];
+      members.push(`${component.designator}.${pin.pinNumber}`);
+      expectedMembers.set(pin.net, members);
+    }
+  }
+  if (diff.netMembersChanged.length !== expectedMembers.size) return false;
+  let expectedChangeCount = expectedComponents.length;
+  for (const change of diff.netMembersChanged) {
+    const expected = expectedMembers.get(change.net);
+    if (!expected || change.removed.length > 0) return false;
+    if (JSON.stringify([...change.added].sort()) !== JSON.stringify([...expected].sort())) return false;
+    expectedChangeCount += expected.length;
+  }
+  return diff.summary.changeCount === expectedChangeCount;
 }
 
 const REVISE_SOURCE = `
@@ -377,6 +408,43 @@ export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
         })
       : null;
 
+    const checkRun = await runCheckReport(input.userId, {
+      taskId: input.taskId,
+      kinds: value.boardOutline ? ['erc', 'drc', 'netcheck'] : ['erc', 'netcheck'],
+      sessionId: session.sessionId,
+      documentUuid: pageUuid,
+      pcbDocumentUuid: value.boardOutline?.pcbUuid ?? input.pcbDocumentUuid,
+      netlistArtifactId: netlist.artifactRow?.id,
+    });
+    const diffValid = isExpectedDiff(diff?.diff, value.added);
+    const passed = diffValid && verify?.ok === true && verify.skipped.length === 0 && checkRun.report.summary.ok;
+    const erc = checkRun.report.sections.find((section) => section.kind === 'erc');
+    const drc = checkRun.report.sections.find((section) => section.kind === 'drc');
+    const netcheck = checkRun.report.sections.find((section) => section.kind === 'netcheck');
+    await recordCaseResult({
+      slug: 'case-revise',
+      prompt: '在 case-generate 产物上定点改值、新增去耦电容或加宽板框，并保持锁定约束',
+      expected: { changes: input.changes, additions, boardOutline: input.boardOutline ?? null },
+      taskId: input.taskId,
+      passed,
+      details: {
+        appliedCount: value.applied.length,
+        addedCount: value.added.length,
+        boardWidthDeltaMm: value.boardOutline ? value.boardOutline.afterWidthMm - value.boardOutline.beforeWidthMm : null,
+        diffValid,
+        changeCount: diff?.diff.summary.changeCount ?? null,
+        constraintPass: verify?.ok ?? false,
+        constraintSkippedCount: verify?.skipped.length ?? null,
+        ercOk: erc?.ok ?? false,
+        ercErrorCount: erc?.detail.errorCount ?? null,
+        drcOk: drc?.ok ?? null,
+        drcErrorCount: drc?.detail.errorCount ?? null,
+        netcheckOk: netcheck?.ok ?? false,
+        netcheckErrorCount: netcheck?.detail.errorCount ?? null,
+        generatesPcb: false,
+      },
+    });
+
     return {
       applied: value.applied,
       added: value.added,
@@ -387,6 +455,8 @@ export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
       verify: verify
         ? { ok: verify.ok, conflicts: verify.conflicts, checkedCount: verify.checkedCount, skipped: verify.skipped }
         : null,
+      checks: checkRun.report,
+      passed,
     };
   } finally {
     if (created) await closeSession(input.userId, session.sessionId).catch(() => undefined);

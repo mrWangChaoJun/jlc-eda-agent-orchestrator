@@ -21,7 +21,7 @@ for (const line of envText.split('\n')) {
 
 const { eq } = await import(join(serverRoot, 'node_modules/drizzle-orm/index.js'));
 const { db, pool } = await import(join(dist, 'db/client.js'));
-const { users } = await import(join(dist, 'db/schema.js'));
+const { users, designConstraints } = await import(join(dist, 'db/schema.js'));
 const { register } = await import(join(dist, 'modules/auth/service.js'));
 const { createTask, getTask } = await import(join(dist, 'modules/tasks/service.js'));
 const { runGeneration } = await import(join(dist, 'modules/generate/service.js'));
@@ -31,6 +31,7 @@ const { openSession, closeSession } = await import(join(dist, 'modules/eda/sessi
 const { invokeSource } = await import(join(dist, 'modules/eda/invoke.js'));
 const { runErcCheck } = await import(join(dist, 'modules/checks/editor.js'));
 const { runCheckReport } = await import(join(dist, 'modules/checks/service.js'));
+const { buildAcceptanceReport } = await import(join(dist, 'modules/eval/service.js'));
 
 const MOVE_SOURCE = `
 const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
@@ -254,8 +255,25 @@ try {
   }
   check('重复位号的新增被拒', typeof duplicateRejected === 'string' && duplicateRejected.includes('C4'), duplicateRejected);
 
+  // 反例：任何锁定项被 skipped 都不能算 PASS，即使网表差异和 ERC/netcheck 正常。
+  const [unsupportedConstraint] = await db.insert(designConstraints).values({
+    taskId: task.id, kind: 'unsupported_test_kind', targetRef: 'skip-gate', payload: {},
+  }).returning({ id: designConstraints.id });
+  const skippedGate = await runRevise({
+    userId, taskId: task.id, projectPath, documentUuid,
+    changes: [{ designator: 'R1', value: '1.5k' }],
+    baselineArtifactId: netlistArtifact.id, sessionId: edaSessionId,
+  });
+  check('存在 skipped 约束时整体判定失败', skippedGate.passed === false, {
+    passed: skippedGate.passed, skipped: skippedGate.verify?.skipped,
+  });
+  check('skipped 约束被明确列出', skippedGate.verify?.skipped.some((item) => item.kind === 'unsupported_test_kind'), skippedGate.verify?.skipped);
+  if (unsupportedConstraint) await db.delete(designConstraints).where(eq(designConstraints.id, unsupportedConstraint.id));
+
   const finalTask = await getTask(userId, task.id);
   check('任务仍可读且属于本人', finalTask.id === task.id, finalTask.id);
+  const acceptance = await buildAcceptanceReport(userId, task.id);
+  check('验收表包含 case-revise 实测记录', acceptance.markdown.includes('| case-revise | eda-client | deterministic | PASS |'), acceptance.markdown);
 
   console.log(
     JSON.stringify(

@@ -31,9 +31,13 @@ LINE_H = 23
 FONT_PATH = "/System/Library/Fonts/Hiragino Sans GB.ttc"
 
 STEPS = [
-    ("[1/3] case-generate：一句话需求 → 原理图 → ERC → 网表/BOM → 验收表", "node server/scripts/smoke/p4-generate.mjs"),
-    ("[2/3] case-revise：生成基线 → 锁定约束 → 改值 → 网表零差异 → 反例被拒", "node server/scripts/smoke/p3-revise.mjs"),
-    ("[3/3] 模型接入：需求抽取解析/校验 + 无密钥时必须如实拒绝", "node server/scripts/smoke/p5-spec.mjs"),
+    ("[1/7] 三件套与证据链：网表 / BOM / Gerber + 哈希篡改检出", "node server/scripts/smoke/p1-evidence.mjs"),
+    ("[2/7] case-generate：一句话需求 → 原理图 → ERC → 网表/BOM → 验收表", "node server/scripts/smoke/p4-generate.mjs"),
+    ("[3/7] case-revise：改值 + 新增去耦电容 + 位置/网络约束", "node server/scripts/smoke/p3-revise.mjs"),
+    ("[4/7] case-repair：断线 + 错接 + 封装错配 → 定点修复 → 基线零差异", "node server/scripts/smoke/p2-repair.mjs"),
+    ("[5/7] 板框改版：80mm → 85mm → 80mm + DRC 不新增问题", "node server/scripts/smoke/p3-board.mjs"),
+    ("[6/7] 模型接入：需求抽取解析/校验 + 无密钥时必须如实拒绝", "node server/scripts/smoke/p5-spec.mjs"),
+    ("[7/7] 本地桩矩阵：真实 HTTP 调用 + 需求不一致反例 + 真机生成", "node server/scripts/smoke/p5-provider-stub.mjs"),
 ]
 
 HEADER = [
@@ -74,10 +78,13 @@ def capture():
         assert process.stdout is not None
         for raw in process.stdout:
             emit(raw.rstrip("\n"))
-        emit(f"[exit] {process.wait()}")
+        code = process.wait()
+        emit(f"[exit] {code}")
         emit("")
+        if code != 0:
+            raise RuntimeError(f"演示命令失败（exit {code}）：{cmd}；不生成成功视频")
     emit("=" * 78)
-    emit("演示结束：三条脚本断言全部通过（见 [smoke] ... OK）")
+    emit("演示结束：七条脚本断言全部通过（见 [smoke] ... OK）")
     emit("=" * 78)
     emit(f"[总耗时] {round(time.time() - start, 1)}s")
 
@@ -93,7 +100,7 @@ def color_for(text):
         return ERR
     if "ok" in low or "pass" in low or '"pass": true' in low:
         return OK
-    if text.startswith("$ ") or text[:5] in ("[1/3]", "[2/3]", "[3/3]"):
+    if text.startswith("$ ") or (text.startswith("[") and "/7]" in text[:6]):
         return ACCENT
     if text.startswith("=" * 10):
         return DIM

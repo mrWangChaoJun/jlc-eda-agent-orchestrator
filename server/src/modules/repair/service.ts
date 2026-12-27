@@ -11,6 +11,7 @@ import type { ArtifactRow } from '../tasks/types.js';
 import { diffArtifacts } from '../revision/service.js';
 import { toSnapshot } from '../revision/netlist-diff.js';
 import type { NetlistDiff } from '../revision/types.js';
+import { recordCaseResult } from '../eval/record.js';
 
 interface BaselinePin {
   readonly pinNumber: string;
@@ -206,8 +207,8 @@ async function readBaseline(userId: string, taskId: string, artifactId: string) 
       pins,
     });
   }
-  toSnapshot(raw);
-  return components;
+  const snapshot = toSnapshot(raw);
+  return { components, snapshot };
 }
 
 async function exportNetlist(taskId: string, sessionId: string, documentUuid: string | undefined): Promise<ArtifactRow> {
@@ -224,7 +225,8 @@ async function exportNetlist(taskId: string, sessionId: string, documentUuid: st
  * 元件整体增删不在可判定范围内，直接拒绝；修复后必须结构化零差异并通过 ERC/netcheck。
  */
 export async function runRepair(input: RepairInput): Promise<RepairResult> {
-  const baseline = await readBaseline(input.userId, input.taskId, input.baselineArtifactId);
+  const baselineData = await readBaseline(input.userId, input.taskId, input.baselineArtifactId);
+  const baseline = baselineData.components;
   const session = input.sessionId
     ? { sessionId: input.sessionId }
     : await openSession({ userId: input.userId, projectPath: input.projectPath, headless: true, reuse: false });
@@ -287,6 +289,28 @@ export async function runRepair(input: RepairInput): Promise<RepairResult> {
       netlistArtifactId: afterArtifact.id,
     });
     const passed = after.diff.summary.changeCount === 0 && checks.report.summary.ok;
+    const erc = checks.report.sections.find((section) => section.kind === 'erc');
+    const netcheck = checks.report.sections.find((section) => section.kind === 'netcheck');
+    await recordCaseResult({
+      slug: 'case-repair',
+      prompt: '在 case-generate 产物上注入断线、错接或封装错配，并按基线定点修复',
+      expected: { afterChangeCount: 0, ercPass: true, netcheckPass: true },
+      taskId: input.taskId,
+      passed,
+      details: {
+        components: baseline.size,
+        netCount: baselineData.snapshot.netMembers.size,
+        beforeChangeCount: diff.summary.changeCount,
+        afterChangeCount: after.diff.summary.changeCount,
+        repairedPinCount: repairedPins.length,
+        repairedFootprintCount: repairedFootprints.length,
+        ercOk: erc?.ok ?? false,
+        ercErrorCount: erc?.detail.errorCount ?? null,
+        netcheckOk: netcheck?.ok ?? false,
+        netcheckErrorCount: netcheck?.detail.errorCount ?? null,
+        generatesPcb: false,
+      },
+    });
     const saved = await saveArtifact({
       operation: 'repair_report',
       payload: {

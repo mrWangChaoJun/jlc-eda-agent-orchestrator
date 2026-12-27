@@ -152,10 +152,22 @@ export interface GenerationSummary {
 
 export interface ReviseSummary {
   applied: { designator: string; before: string; after: string }[];
+  added: { designator: string; pins: { pinNumber: string; net: string }[] }[];
   sessionId: string;
   netlistArtifact: ArtifactRow | null;
   diff: { diff: { summary: { changed: boolean; changeCount: number } } } | null;
-  verify: { ok: boolean; conflicts: unknown[] } | null;
+  verify: { ok: boolean; conflicts: unknown[]; checkedCount: number } | null;
+  passed: boolean;
+}
+
+export interface ReviseAddition {
+  search: string;
+  designator: string;
+  value: string;
+  x: number;
+  y: number;
+  netByPin: Record<string, string>;
+  maxPins?: number;
 }
 
 export async function listProviders(token: string): Promise<ProviderStatus[]> {
@@ -179,7 +191,14 @@ export async function generateSchematic(token: string, taskId: string, spec: Cir
 export async function reviseDesign(
   token: string,
   taskId: string,
-  payload: { projectPath: string; documentUuid?: string; changes: { designator: string; value: string }[]; baselineArtifactId?: string },
+  payload: {
+    projectPath: string;
+    documentUuid?: string;
+    changes: { designator: string; value: string }[];
+    additions?: ReviseAddition[];
+    boardOutline?: { widthDeltaMm: number };
+    baselineArtifactId?: string;
+  },
 ): Promise<ReviseSummary> {
   return apiFetch<ReviseSummary>(`/tasks/${taskId}/revise`, { method: 'POST', token, body: payload });
 }

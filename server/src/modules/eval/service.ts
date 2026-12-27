@@ -9,6 +9,8 @@ import { validateSpec } from '../generate/spec.js';
 import { listProviders } from '../providers/openai.js';
 import type { CircuitSpec } from '../generate/types.js';
 import { AppError } from '../../middleware/error-handler.js';
+import { recordStep } from '../evidence/recorder.js';
+import { extractSpec } from '../providers/extract.js';
 
 export interface AcceptanceReport {
   readonly taskId: string;
@@ -47,13 +49,13 @@ export async function buildAcceptanceReport(userId: string, taskId: string): Pro
   if (results.length === 0) {
     lines.push('_尚无评测记录。_');
   } else {
-    lines.push('| 用例 | 供应商 | 模型 | 判定 | 元件数 | 网络数 | ERC error | 网表检查 error | PCB |');
-    lines.push('|---|---|---|---|---|---|---|---|---|');
+    lines.push('| 用例 | 供应商 | 模型 | 判定 | 元件数 | 网络数 | ERC error | DRC error | 网表检查 error | PCB |');
+    lines.push('|---|---|---|---|---|---|---|---|---|---|');
     for (const row of results) {
       const details = (row.details ?? {}) as Record<string, unknown>;
       const caseRow = cases.find((c) => c.id === row.caseId);
       lines.push(
-        `| ${caseRow?.slug ?? row.caseId} | ${row.provider} | ${row.model} | ${row.passed ? 'PASS' : 'FAIL'} | ${String(details.components ?? '-')} | ${String(details.netCount ?? '-')} | ${String(details.ercErrorCount ?? '-')} | ${String(details.netcheckErrorCount ?? '-')} | ${details.generatesPcb === true ? '已生成' : '未生成（人工）'} |`,
+        `| ${caseRow?.slug ?? row.caseId} | ${row.provider} | ${row.model} | ${row.passed ? 'PASS' : 'FAIL'} | ${String(details.components ?? '-')} | ${String(details.netCount ?? '-')} | ${String(details.ercErrorCount ?? '-')} | ${String(details.drcErrorCount ?? '-')} | ${String(details.netcheckErrorCount ?? '-')} | ${details.generatesPcb === true ? '已生成' : '未生成（人工）'} |`,
       );
     }
   }
@@ -73,7 +75,11 @@ export async function buildAcceptanceReport(userId: string, taskId: string): Pro
   lines.push('');
   lines.push('## 未覆盖项（必须如实声明）');
   lines.push('');
-  lines.push('- PCB 布局与 Gerber 导出：按既定决策由人工完成，本报告不含该项。');
+  if (arts.some((artifact) => artifact.kind === 'export_gerber')) {
+    lines.push('- 本任务已导出 Gerber（见产物哈希）；PCB 布局按既定决策由人工完成。');
+  } else {
+    lines.push('- PCB 布局按既定决策由人工完成；本任务没有 Gerber 产物。');
+  }
   lines.push('- 器件选型来自客户端内置库检索结果，未做供货与成本核价。');
   lines.push('');
 
@@ -94,6 +100,26 @@ export interface MatrixEntry {
   readonly taskId?: string;
   readonly reason?: string;
   readonly durationMs?: number;
+  readonly specExtracted?: boolean;
+  readonly modelLatencyMs?: number;
+}
+
+function promptFromSpec(spec: CircuitSpec): string {
+  return [
+    `项目名：${spec.name}`,
+    `输入电压 ${spec.inputVoltage}V，锂电池标称电压 ${spec.batteryNominalVoltage}V`,
+    `充电电流 ${spec.chargeCurrentMa}mA`,
+    `充电指示灯：${spec.chargeIndicator ? '需要' : '不需要'}；呼吸灯：${spec.breathIndicator ? '需要' : '不需要'}`,
+    `目标 PCB 层数：${spec.pcbLayers ?? 2}`,
+  ].join('；');
+}
+
+function sameCircuitSpec(expected: CircuitSpec, actual: CircuitSpec): boolean {
+  return expected.inputVoltage === actual.inputVoltage &&
+    expected.batteryNominalVoltage === actual.batteryNominalVoltage &&
+    expected.chargeCurrentMa === actual.chargeCurrentMa &&
+    expected.chargeIndicator === actual.chargeIndicator &&
+    expected.breathIndicator === actual.breathIndicator;
 }
 
 /**
@@ -116,6 +142,19 @@ export async function runMatrix(userId: string, rawSpec: unknown): Promise<{ rea
     const startedAt = Date.now();
     const task = await createTask({ userId, title: `matrix-${status.name}-${Date.now()}`, spec: validation.spec });
     try {
+      // 供应商标签只有在真实模型调用成功、且抽取结果与矩阵需求一致后才可使用。
+      // 生成仍使用同一份矩阵 spec，保证不同厂商比较的是同一电路，而不是各自自由发挥。
+      const prompt = promptFromSpec(validation.spec);
+      const extracted = await recordStep(
+        { taskId: task.id, node: 'spec_extract', input: { prompt, provider: status.name } },
+        (handle) => extractSpec({ provider, prompt, handle }),
+      );
+      if (!extracted.spec) {
+        throw new AppError(400, `模型抽取需求不完整：${extracted.issues.map((issue) => issue.reason).join('；')}`, 'SPEC_INCOMPLETE');
+      }
+      if (!sameCircuitSpec(validation.spec, extracted.spec)) {
+        throw new AppError(422, '模型抽取结果与矩阵需求不一致', 'MODEL_SPEC_MISMATCH');
+      }
       const summary = await runGeneration(userId, task.id, validation.spec, { provider: status.name, model: status.model });
       entries.push({
         provider: status.name,
@@ -123,6 +162,8 @@ export async function runMatrix(userId: string, rawSpec: unknown): Promise<{ rea
         status: summary.passed ? 'passed' : 'failed',
         taskId: task.id,
         durationMs: Date.now() - startedAt,
+        specExtracted: true,
+        modelLatencyMs: extracted.latencyMs,
       });
     } catch (error) {
       entries.push({
@@ -132,6 +173,7 @@ export async function runMatrix(userId: string, rawSpec: unknown): Promise<{ rea
         taskId: task.id,
         reason: error instanceof Error ? error.message : String(error),
         durationMs: Date.now() - startedAt,
+        specExtracted: false,
       });
     }
   }

@@ -82,7 +82,7 @@ export async function runCheckReport(userId: string, input: RunChecksInput): Pro
       let section: CheckSection;
       if (kind === 'format') section = await runFormatCheck(input.sourceFile ?? '');
       else if (kind === 'erc') section = await runErcCheck(input.sessionId ?? '', input.documentUuid);
-      else if (kind === 'drc') section = await runDrcCheck(input.sessionId ?? '', input.documentUuid);
+      else if (kind === 'drc') section = await runDrcCheck(input.sessionId ?? '', input.pcbDocumentUuid);
       else section = await runNetcheck(userId, input);
 
       sections.push(section);

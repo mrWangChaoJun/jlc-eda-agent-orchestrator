@@ -1,6 +1,6 @@
 # 实施计划：从一句话到可制造工程的 EDA 设计 Agent
 
-- 状态：待执行
+- 状态：实施中（计划内可执行项已落地；真实厂商矩阵仍待 API Key）
 - 日期：2026-12-27
 - 对应设计：[2026-12-27-eda-design-agent-design.md](../specs/2026-12-27-eda-design-agent-design.md)
 - 已确认前置决策：①**沿用现有仓库**（不新建、不迁移）；②`case-generate` 只承诺"锂电池 Type-C + 555 呼吸灯"；③PCB 布局允许人工拖拽后由 Agent 续做
@@ -192,7 +192,7 @@
 | 本地器件库 | `~/Documents/LCEDA-Pro/libraries` 为 0 字节空目录，无离线器件可用 |
 | 放置器件接口 | `SCH_SourcePrimitiveComponent.addFromLibraryFile` 标记 `@alpha`，help 查不到签名，"运行时可用性以实际调用为准" |
 | 库检索接口 | 存在 `ILIB_DeviceBatchSearch*` 等类型，说明有器件库检索能力，但需登录态/网络，未验证 |
-| 板框 | 无读接口（仅 `zoomToBoardOutline`），P3 已把板框锁定标为 skipped |
+| 板框 | 调研时只发现 `zoomToBoardOutline`；后续通过 `pcb_PrimitivePolyline` + layer 11 实测补齐读写，见 §10.6 |
 
 下一步（按"先 API 打通，再固化源码"路线）：
 
@@ -206,8 +206,8 @@
 | 提纲写法 | 实际实现 | 偏差原因 |
 |---|---|---|
 | P2「新增白名单操作 `validate_file` / `sch_drc` / `pcb_drc` / `netcheck`」 | 统一入口 `POST /api/tasks/:id/checks`（`kinds: ['format'\|'erc'\|'drc'\|'netcheck']`） | `format validate` 是 CLI 子命令而非编辑器 API，做成白名单 operation 会把 CLI 与 invoke 两条链路混在一起；统一成一个校验入口后，逐项留痕与报告落盘只需实现一次 |
-| P3「板框锁定」 | 记为 skipped | 客户端无板框读取接口（只有 `zoomToBoardOutline`），无法取到可锁定的数值 |
-| P3「位置锁定」 | 记为 skipped（未实现） | 坐标只能通过编辑器会话读（`ISCH_PrimitiveComponent.getState_X/Y`），而当前锁定/差分链路是「离线网表驱动」：生成结束后会话即关闭。要做位置约束需先让会话常驻，且它不在 P3 出口判据内，故本轮不实现并如实列出 |
+
+P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc api` 和真机读取推翻该结论，现已全部实现，不再属于偏差。
 
 ### 10.2 P2 出口判据证据
 
@@ -215,29 +215,36 @@
 `ok: true`，`error: 0`，`warning: 1`（`COMPANION_MISSING`：页面缺 CANVAS 记录），`info: 1`（`REF_UNVERIFIABLE`）。
 反例：写坏一份 `.esch2` 后 `format.ok = false` 且 `problems` 非空。
 
-### 10.3 P3 真机改版（本轮补齐）
+### 10.3 P3 真机改版与约束
 
-- 新增 `server/src/modules/revision/revise.ts`：编辑器内按位号定位图元 → `sch_PrimitiveComponent.modify(id, { name })` → 导出网表 → 差分 → 锁定项校验
-- 新增 `POST /api/tasks/:id/revise`；位号不存在时直接报错（502 `EXECUTION_ERROR`），不静默跳过
-- 生成结果补回工程落盘路径（编辑器 `getCurrentProjectInfo` 给出候选，服务端 `fs` 复核），打通 generate → revise
-- 判据（`node server/scripts/smoke/p3-revise.mjs`，11 项断言全通过）：
-  - R1 回读 `1.2k → 1.5k`
-  - 改后网表差分 `changeCount = 0`（只改值不改拓扑）
-  - 锁定 21 项全部保持
-  - 反例 `R99` 被拒
+- `POST /api/tasks/:id/revise` 支持定点改值、新增带网络映射的元件、唯一矩形板框加宽；写后等待 `sch_Document.waitForAllDocsConsistent`，PCB 写后保存
+- 约束覆盖封装、关键网络、元件位置（按 `primitiveId` 精确识别多子部件）、铜层数与 layer 11 板框
+- 获批新增元件只允许其新引脚加入既有网络；其它额外连接仍报冲突。获批板框只覆盖本次实际写回的新几何；不带覆盖值复检仍报冲突
+- `p3-revise.mjs`：R1 改值零差异、38 项约束全复核、移动 R1 位置冲突、C4 两个引脚的精确差异、ERC/netcheck、重复位号反例
+- `p3-board.mjs`：示例副本板宽 80→85→80mm、82 项约束全复核、未获批板框冲突、改版前后 DRC 分类计数一致（不宣称示例基线零 DRC）
+- 所有成功改版都会写 `eval_results(case-revise)`；只有差异精确、约束无冲突且无 skipped、ERC/DRC/netcheck 满足时才记 PASS
 
 ### 10.4 P5 模型接入（本轮补齐）
 
 - 供应商扩到 5 家（openai / deepseek / moonshot / zhipu / qwen），共用 OpenAI 兼容适配器；缺 key 时 `configured=false` 并写明原因
 - 新增 `POST /api/tasks/:id/spec`：真实调用模型做需求抽取 → `validateSpec` 严格校验 → 写 `model_runs` 留痕；抽取不完整返回 400 + issues + 模型原文预览
 - 判据（`node server/scripts/smoke/p5-spec.mjs`，12 项断言全通过）：围栏/寒暄/纯 JSON 均可解析；空内容、无 JSON、未闭合、非法 JSON 一律 422；无密钥时 `/spec` 返回 409 `PROVIDER_NOT_CONFIGURED`
-- 未完成：真实模型跑批记录（本机无任何 `*_API_KEY`），矩阵如实记 skipped
-- 链路验证（`p5-provider-stub.mjs`，8 项断言）：本地桩上跑通「HTTP 调用 → 围栏 JSON 解析 → validateSpec → 写 model_runs」，落库 `provider=openai`、token 用量与桩返回一致；此结果只证明代码路径可用，不代表任何真实厂商
+- 矩阵已改为真实模型调用：抽取结果与矩阵需求不一致时，在 EDA 生成前失败；一致后才用同一 spec 生成并记录 `model_runs`，不再只贴供应商标签
+- 未完成：真实厂商跑批记录（本机无任何 `*_API_KEY`），真实供应商仍如实 skipped
+- 本地桩验证 `p5-provider-stub.mjs`：19 项断言覆盖 `/spec`、矩阵需求不一致反例、真实 HTTP 调用、真机生成、独立 `model_runs` 与验收表；不代表任何真实厂商
 
-### 10.5 交付物
+### 10.5 case-repair 自动修复
 
-- 演示视频 `docs/demo/demo.mp4`：三条冒烟（p4 / p3 / p5）的真实输出按真实时间轴回放，1280×720、95s；渲染器 `docs/demo/build-video.py`、手动演示脚本 `docs/demo/demo.sh`
-- 前端「设计操作台」`web/src/components/DesignConsole.vue`：抽取 → 生成 → 改版；浏览器实测 16 器件 / 14 网络 / PASS / 40s
-- 真机踩坑补充：同一工程若已被别的会话打开，`openDocument` 会偶发返回空 tabId；`revise` 已改为「校验图页存在 → 打开 → 激活 → 就绪」四步各重试 4 次，并把最后一次失败原因写进错误信息
-3. 稳定后把生成结果固化为 eprj3 源码（`.esch2` + 工程内库文件），用 `format validate` 做门禁
+- 新增 `POST /api/tasks/:id/repair`：以基线网表为契约，对已有元件的引脚网络差异定点删/建导线；封装错配按基线 `Supplier Part` 取回 LCSC 原器件并替换
+- 真机同时注入 R5.1 断线、R5.2 错接 GND、R1 异封装；修复前确认三类差异，修复后结构化零差异、ERC/netcheck 通过、重复执行幂等
+- 元件整体增删返回 `REPAIR_UNSUPPORTED`，不猜测性重建；成功修复写 `eval_results(case-repair)` 与 `repair_report` 产物
+
+### 10.6 交付物与回归
+
+- 演示视频 `docs/demo/demo.mp4`：七段真机冒烟、116 项断言的原始输出按真实时间轴回放（326s）；另单独补跑 skipped 约束反例后，`p3-revise` 最新为 34 项断言。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染
+- 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4；服务端验收表包含 generate/revise/repair 评测、DRC 列与产物哈希
+- 三件套冒烟增加 Gerber ZIP 文件头与非空检查；网表/BOM/Gerber 各有步骤、工具调用和 sha256 证据
+- 真机踩坑：`openDocument` 偶发空 tabId 需有限重试；`pcb_PrimitivePolyline.getAll('', 11)` 会漏板框，必须全量读取后按 layer 11 过滤；多子部件位号相同，位置锁必须带 `primitiveId`
+
+仍需外部输入的出口项：①“每家真实厂商一条可复现记录”，需配置 `OPENAI_/DEEPSEEK_/MOONSHOT_/ZHIPU_/QWEN_API_KEY` 后运行矩阵；②生成案例的人工 PCB 布局/布线产物，只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过。前者代码已就绪，后者属于既定人工范围。
 

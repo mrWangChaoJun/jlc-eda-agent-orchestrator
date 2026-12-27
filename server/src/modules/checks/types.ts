@@ -36,5 +36,6 @@ export interface RunChecksInput {
   readonly sourceFile?: string | undefined;
   readonly sessionId?: string | undefined;
   readonly documentUuid?: string | undefined;
+  readonly pcbDocumentUuid?: string | undefined;
   readonly netlistArtifactId?: string | undefined;
 }

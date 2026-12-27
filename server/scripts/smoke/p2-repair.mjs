@@ -27,6 +27,7 @@ const { runTaskOperation } = await import(join(dist, 'modules/eda/instrumentatio
 const { runCheckReport } = await import(join(dist, 'modules/checks/service.js'));
 const { diffArtifacts } = await import(join(dist, 'modules/revision/service.js'));
 const { runRepair } = await import(join(dist, 'modules/repair/service.js'));
+const { buildAcceptanceReport } = await import(join(dist, 'modules/eval/service.js'));
 
 const DEFECT_SOURCE = `
 const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
@@ -229,6 +230,8 @@ try {
 
   const finalTask = await getTask(userId, task.id);
   check('任务证据仍可读', finalTask.id === task.id, finalTask.id);
+  const acceptance = await buildAcceptanceReport(userId, task.id);
+  check('验收表包含 case-repair 实测记录', acceptance.markdown.includes('| case-repair | eda-client | deterministic | PASS |'), acceptance.markdown);
   console.log(JSON.stringify({
     ok: true, passed: results.length,
     repairedPins: repaired.repairedPins, repairedFootprints: repaired.repairedFootprints,

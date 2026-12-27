@@ -25,6 +25,7 @@ const provider = ref('');
 const extracting = ref(false);
 const generating = ref(false);
 const revising = ref(false);
+const addingCap = ref(false);
 
 const spec = ref<CircuitSpec>({
   name: '锂电池 Type-C 充电 + 555 呼吸灯',
@@ -103,6 +104,34 @@ async function runRevise(): Promise<void> {
   }
 }
 
+async function runAddCap(): Promise<void> {
+  const projectPath = generated.value?.project.path;
+  if (!projectPath) {
+    ElMessage.warning('请先生成原理图');
+    return;
+  }
+  const baseline = generated.value?.artifacts.find((item) => item.kind === 'export_netlist')?.row.id;
+  addingCap.value = true;
+  try {
+    revised.value = await reviseDesign(auth.token, props.taskId, {
+      projectPath,
+      documentUuid: generated.value?.project.pageUuid,
+      changes: [],
+      additions: [{
+        search: 'CAP 100NF 0603', designator: 'C4', value: '100nF', x: 4800, y: 10500,
+        maxPins: 2, netByPin: { '#1': 'BAT+', '#2': 'GND' },
+      }],
+      ...(baseline ? { baselineArtifactId: baseline } : {}),
+    });
+    ElMessage.success(revised.value.passed ? '去耦电容已新增并通过复验' : '电容已写入，但复验未通过');
+    emit('done');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : String(error));
+  } finally {
+    addingCap.value = false;
+  }
+}
+
 onMounted(() => void loadProviders());
 </script>
 
@@ -165,19 +194,26 @@ onMounted(() => void loadProviders());
         <el-input v-model="designator" placeholder="位号，如 R1" style="width: 120px" />
         <el-input v-model="value" placeholder="新值，如 1.5k" style="width: 140px" class="gap" />
         <el-button type="primary" :loading="revising" @click="runRevise">应用改版</el-button>
+        <el-button :loading="addingCap" @click="runAddCap">新增 C4 去耦电容</el-button>
       </el-form-item>
     </el-form>
 
     <el-descriptions v-if="revised" :column="2" border size="small" class="result">
+      <el-descriptions-item label="复验判定">
+        <el-tag :type="revised.passed ? 'success' : 'danger'" size="small">{{ revised.passed ? 'PASS' : 'FAIL' }}</el-tag>
+      </el-descriptions-item>
       <el-descriptions-item label="已改动">
         <span v-for="item in revised.applied" :key="item.designator">
           {{ item.designator }}：{{ item.before }} → {{ item.after }}
         </span>
       </el-descriptions-item>
       <el-descriptions-item label="网表差异">{{ revised.diff?.diff.summary.changeCount ?? '-' }} 处</el-descriptions-item>
+      <el-descriptions-item label="新增元件">
+        {{ revised.added.map((item) => `${item.designator}（${item.pins.length} 引脚）`).join('、') || '无' }}
+      </el-descriptions-item>
       <el-descriptions-item label="锁定项校验">
         <el-tag :type="revised.verify?.ok ? 'success' : 'danger'" size="small">
-          {{ revised.verify?.ok ? '全部保持' : `冲突 ${revised.verify?.conflicts.length ?? 0} 项` }}
+          {{ revised.verify?.ok ? (revised.verify.checkedCount > 0 ? `${revised.verify.checkedCount} 项通过` : '无锁定项') : `冲突 ${revised.verify?.conflicts.length ?? 0} 项` }}
         </el-tag>
       </el-descriptions-item>
     </el-descriptions>
