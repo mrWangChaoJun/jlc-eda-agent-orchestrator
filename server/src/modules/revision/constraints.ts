@@ -221,6 +221,8 @@ export interface VerifyInput {
   readonly netlistArtifactId: string;
   readonly sessionId?: string | undefined;
   readonly documentUuid?: string | undefined;
+  /** 本次改版明确允许新增的元件；其新增引脚可加入已锁定网络，原有成员仍不得丢失。 */
+  readonly allowedComponents?: readonly string[] | undefined;
 }
 
 export interface VerifyResult {
@@ -286,13 +288,15 @@ export async function verifyConstraints(input: VerifyInput): Promise<VerifyResul
       const actualSet = new Set(actual);
       const missing = expected.filter((member) => !actualSet.has(member));
       const extra = actual.filter((member) => !expectedSet.has(member));
-      if (missing.length > 0 || extra.length > 0) {
+      const allowed = new Set(input.allowedComponents ?? []);
+      const unexpectedExtra = extra.filter((member) => !allowed.has(member.split('.')[0] ?? ''));
+      if (missing.length > 0 || unexpectedExtra.length > 0) {
         conflicts.push({
           kind: row.kind,
           targetRef: row.targetRef,
           expected,
           actual,
-          reason: `关键网络成员变化：缺失 ${missing.length} 项、新增 ${extra.length} 项`,
+          reason: `关键网络成员变化：缺失 ${missing.length} 项、未经批准新增 ${unexpectedExtra.length} 项`,
         });
       }
       continue;

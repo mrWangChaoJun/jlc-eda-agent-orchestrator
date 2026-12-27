@@ -13,18 +13,38 @@ export interface ReviseChange {
   readonly value: string;
 }
 
+export interface ReviseAddition {
+  readonly search: string;
+  readonly designator: string;
+  readonly value: string;
+  readonly x: number;
+  readonly y: number;
+  readonly netByPin: Record<string, string>;
+  readonly footprintHint?: string | undefined;
+  readonly maxPins?: number | undefined;
+}
+
 export interface ReviseInput {
   readonly userId: string;
   readonly taskId: string;
   readonly projectPath: string;
   readonly documentUuid?: string | undefined;
   readonly changes: readonly ReviseChange[];
+  readonly additions?: readonly ReviseAddition[] | undefined;
   readonly baselineArtifactId?: string | undefined;
   readonly sessionId?: string | undefined;
 }
 
 export interface ReviseResult {
   readonly applied: readonly { readonly designator: string; readonly before: string; readonly after: string }[];
+  readonly added: readonly {
+    readonly designator: string;
+    readonly deviceName: string;
+    readonly footprintName: string;
+    readonly x: number;
+    readonly y: number;
+    readonly pins: readonly { readonly pinNumber: string; readonly pinName: string; readonly net: string }[];
+  }[];
   readonly sessionId: string;
   readonly netlistArtifact: ArtifactRow | null;
   readonly diff: Awaited<ReturnType<typeof diffArtifacts>> | null;
@@ -39,7 +59,8 @@ export interface ReviseResult {
 const REVISE_SOURCE = `
 const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
 const changes = Array.isArray(args.changes) ? args.changes : [];
-if (changes.length === 0) throw new Error('changes 为空');
+const additions = Array.isArray(args.additions) ? args.additions : [];
+if (changes.length === 0 && additions.length === 0) throw new Error('changes 与 additions 均为空');
 
 const budget = 60000;
 const deadline = Date.now() + budget;
@@ -97,7 +118,121 @@ for (const change of changes) {
   await eda.sch_PrimitiveComponent.modify(hit.id, { name: String(change.value) });
   applied.push({ designator: change.designator, before: hit.before, after: String(change.value) });
 }
-return { pageUuid: pageUuid, applied: applied };
+
+async function searchDevice(keyword) {
+  const searchDeadline = Date.now() + 30000;
+  while (true) {
+    try {
+      return await eda.lib_Device.search(keyword);
+    } catch (error) {
+      const message = String(error && error.message ? error.message : error);
+      if (message.indexOf('初始化') < 0) throw error;
+      if (Date.now() > searchDeadline) throw new Error('器件库未在 30s 内初始化完成：' + message);
+      await new Promise(function (resolve) { setTimeout(resolve, 500); });
+    }
+  }
+}
+
+function resolveNet(part, pin) {
+  const map = part.netByPin || {};
+  const nameKey = String(pin.pinName || '').trim().toLowerCase();
+  const numberKey = '#' + String(pin.pinNumber || '').trim().toLowerCase();
+  for (const key of Object.keys(map)) {
+    if (key.toLowerCase() === nameKey) return map[key];
+  }
+  return map[numberKey] === undefined ? null : map[numberKey];
+}
+
+function stubLine(pin) {
+  const rot = Number(pin.rotation || 0);
+  const length = 60;
+  let dx = length;
+  let dy = 0;
+  if (rot === 180) { dx = -length; }
+  else if (rot === 90) { dx = 0; dy = length; }
+  else if (rot === 270) { dx = 0; dy = -length; }
+  return [pin.x, pin.y, pin.x + dx, pin.y + dy];
+}
+
+const added = [];
+for (const addition of additions) {
+  for (const id of ids || []) {
+    const existing = await eda.sch_PrimitiveComponent.get(id);
+    if (existing && String(existing.getState_Designator() || '') === addition.designator) {
+      throw new Error('新增元件位号已存在：' + addition.designator);
+    }
+  }
+
+  const devices = await searchDevice(addition.search);
+  const ordered = [];
+  const exact = (devices || []).filter(function (device) {
+    return String(device.name || '').trim().toLowerCase() === String(addition.search).trim().toLowerCase();
+  });
+  for (const device of exact) ordered.push(device);
+  if (addition.footprintHint) {
+    for (const device of devices || []) {
+      if (ordered.indexOf(device) < 0 && String(device.footprintName || '').toLowerCase().indexOf(String(addition.footprintHint).toLowerCase()) >= 0) {
+        ordered.push(device);
+      }
+    }
+  }
+  for (const device of devices || []) {
+    if (ordered.indexOf(device) < 0) ordered.push(device);
+  }
+  if (ordered.length === 0) throw new Error('库中找不到新增器件：' + addition.search);
+
+  let comp = null;
+  let device = null;
+  let pins = [];
+  const maxPins = typeof addition.maxPins === 'number' ? addition.maxPins : 999;
+  for (const candidate of ordered) {
+    const placed = await eda.sch_PrimitiveComponent.create(candidate, addition.x, addition.y, undefined, 0, false, true, true);
+    if (!placed) continue;
+    const candidatePins = await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(placed.getState_PrimitiveId());
+    if ((candidatePins || []).length > maxPins) {
+      await eda.sch_PrimitiveComponent.delete(placed.getState_PrimitiveId());
+      continue;
+    }
+    comp = placed;
+    device = candidate;
+    pins = candidatePins || [];
+    break;
+  }
+  if (!comp || !device) throw new Error('没有符合引脚数上限的新增器件：' + addition.search);
+  const primitiveId = comp.getState_PrimitiveId();
+  await eda.sch_PrimitiveComponent.modify(primitiveId, { designator: addition.designator, name: addition.value });
+
+  const pinRecords = [];
+  for (const pin of pins) {
+    const net = resolveNet(addition, pin);
+    if (!net) {
+      await eda.sch_PrimitiveComponent.delete(primitiveId);
+      throw new Error('新增元件引脚未指定网络：' + addition.designator + '.' + (pin.pinName || pin.pinNumber));
+    }
+    pinRecords.push({ pin: pin, pinNumber: String(pin.pinNumber || ''), pinName: String(pin.pinName || ''), net: net });
+  }
+  for (const record of pinRecords) {
+    const wire = await eda.sch_PrimitiveWire.create(stubLine(record.pin), record.net);
+    if (!wire) throw new Error('新增元件网络桩创建失败：' + addition.designator + '.' + record.pinNumber);
+  }
+  ids.push(primitiveId);
+  added.push({
+    designator: addition.designator,
+    deviceName: String(device.name || ''),
+    footprintName: String(device.footprintName || ''),
+    x: addition.x,
+    y: addition.y,
+    pins: pinRecords.map(function (record) {
+      return { pinNumber: record.pinNumber, pinName: record.pinName, net: record.net };
+    }),
+  });
+}
+
+const consistent = await eda.sch_Document.waitForAllDocsConsistent({ timeoutMs: 60000 });
+if (!consistent || consistent.ok !== true) {
+  throw new Error('改版后原理图未在 60s 内收敛：' + JSON.stringify(consistent || null));
+}
+return { pageUuid: pageUuid, applied: applied, added: added };
 `;
 
 /**
@@ -106,7 +241,10 @@ return { pageUuid: pageUuid, applied: applied };
  * 若设计者误改封装或网络，差分与校验会同时报出来。
  */
 export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
-  if (input.changes.length === 0) throw new AppError(400, 'changes 不能为空', 'INVALID_BODY');
+  const additions = input.additions ?? [];
+  if (input.changes.length === 0 && additions.length === 0) {
+    throw new AppError(400, 'changes 与 additions 不能同时为空', 'INVALID_BODY');
+  }
 
   const session = input.sessionId
     ? { sessionId: input.sessionId }
@@ -121,12 +259,19 @@ export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
       source: REVISE_SOURCE,
       args: {
         changes: input.changes,
+        additions,
         ...(input.documentUuid === undefined ? {} : { documentUuid: input.documentUuid }),
       },
       timeoutMs: 180_000,
     });
-    const value = outcome.value as { applied?: readonly { designator: string; before: string; after: string }[]; pageUuid?: string };
-    if (!value || !Array.isArray(value.applied)) throw new AppError(502, '改版脚本未返回 applied 列表', 'REVISE_BAD_RESPONSE');
+    const value = outcome.value as {
+      applied?: readonly { designator: string; before: string; after: string }[];
+      added?: ReviseResult['added'];
+      pageUuid?: string;
+    };
+    if (!value || !Array.isArray(value.applied) || !Array.isArray(value.added)) {
+      throw new AppError(502, '改版脚本未返回 applied/added 列表', 'REVISE_BAD_RESPONSE');
+    }
 
     const pageUuid = value.pageUuid ?? input.documentUuid;
     const netlist = await runTaskOperation(
@@ -147,12 +292,14 @@ export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
           taskId: input.taskId,
           netlistArtifactId: netlist.artifactRow.id,
           sessionId: session.sessionId,
+          allowedComponents: additions.map((addition) => addition.designator),
           ...(pageUuid ? { documentUuid: pageUuid } : {}),
         })
       : null;
 
     return {
       applied: value.applied,
+      added: value.added,
       sessionId: session.sessionId,
       netlistArtifact: netlist.artifactRow,
       diff,

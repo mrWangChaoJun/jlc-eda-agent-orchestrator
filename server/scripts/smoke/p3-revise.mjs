@@ -29,6 +29,8 @@ const { collectConstraints, verifyConstraints, listConstraints } = await import(
 const { runRevise } = await import(join(dist, 'modules/revision/revise.js'));
 const { openSession, closeSession } = await import(join(dist, 'modules/eda/session.js'));
 const { invokeSource } = await import(join(dist, 'modules/eda/invoke.js'));
+const { runErcCheck } = await import(join(dist, 'modules/checks/editor.js'));
+const { runCheckReport } = await import(join(dist, 'modules/checks/service.js'));
 
 const MOVE_SOURCE = `
 const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
@@ -170,6 +172,87 @@ try {
     documentUuid,
   });
   check('恢复坐标后锁定项复检通过', verifyAgain.ok === true, verifyAgain.conflicts);
+
+  // 6) 设计案例的另一半：在 BAT+ / GND 之间新增 100nF 去耦电容 C4。
+  // 只允许 C4 的新引脚加入既有锁定网络；原有网络成员不得丢失，其它改动必须为零。
+  const withCap = await runRevise({
+    userId,
+    taskId: task.id,
+    projectPath,
+    documentUuid,
+    changes: [],
+    additions: [{
+      search: 'CAP 100NF 0603',
+      designator: 'C4',
+      value: '100nF',
+      x: 4800,
+      y: 10500,
+      maxPins: 2,
+      netByPin: { '#1': 'BAT+', '#2': 'GND' },
+    }],
+    baselineArtifactId: netlistArtifact.id,
+    sessionId: edaSessionId,
+  });
+  const capDiff = withCap.diff?.diff;
+  check('新增 1 个去耦电容', withCap.added.length === 1 && withCap.added[0].designator === 'C4', withCap.added);
+  check('去耦电容两个引脚都有网络', withCap.added[0].pins.length === 2 && withCap.added[0].pins.every((pin) => pin.net), withCap.added[0].pins);
+  check('差异只新增 C4', JSON.stringify(capDiff?.componentsAdded) === JSON.stringify(['C4']), capDiff);
+  check('没有删除或改封装元件', capDiff?.componentsRemoved.length === 0 && capDiff?.footprintChanged.length === 0, capDiff);
+  check('没有改动原有元件引脚网络', capDiff?.pinNetChanged.length === 0, capDiff?.pinNetChanged);
+  check('没有增删网络名', capDiff?.netsAdded.length === 0 && capDiff?.netsRemoved.length === 0, capDiff);
+  const expectedMembers = { 'BAT+': ['C4.1'], GND: ['C4.2'] };
+  const memberChanges = Object.fromEntries((capDiff?.netMembersChanged ?? []).map((item) => [item.net, item]));
+  check('差异恰好是 BAT+ / GND 各加入一个引脚',
+    capDiff?.netMembersChanged.length === 2 &&
+    Object.entries(expectedMembers).every(([net, pins]) =>
+      JSON.stringify(memberChanges[net]?.added) === JSON.stringify(pins) && memberChanges[net]?.removed.length === 0),
+    capDiff?.netMembersChanged);
+  check('新增电容的差异集合总数为 3', capDiff?.summary.changeCount === 3, capDiff?.summary);
+  check('获批新增引脚不破坏锁定网络', withCap.verify?.ok === true, withCap.verify?.conflicts);
+  check('新增后仍实际复核全部原锁定项', withCap.verify?.checkedCount === locked.inserted, {
+    checkedCount: withCap.verify?.checkedCount,
+    lockedCount: locked.inserted,
+    skipped: withCap.verify?.skipped,
+  });
+
+  const withoutAllowance = await verifyConstraints({
+    userId,
+    taskId: task.id,
+    netlistArtifactId: withCap.netlistArtifact.id,
+    sessionId: edaSessionId,
+    documentUuid,
+  });
+  check('没有获批清单时新增网络成员仍报冲突',
+    withoutAllowance.ok === false && withoutAllowance.conflicts.some((item) => item.kind === 'criticalNet'),
+    withoutAllowance.conflicts);
+
+  const ercAfterAdd = await runErcCheck(edaSessionId);
+  check('新增去耦电容后 ERC 通过', ercAfterAdd.ok === true, ercAfterAdd.detail);
+  const netcheckAfterAdd = await runCheckReport(userId, {
+    taskId: task.id,
+    kinds: ['netcheck'],
+    netlistArtifactId: withCap.netlistArtifact.id,
+  });
+  check('新增去耦电容后网表检查通过', netcheckAfterAdd.report.sections[0]?.ok === true, netcheckAfterAdd.report.sections[0]);
+
+  let duplicateRejected = null;
+  try {
+    await runRevise({
+      userId,
+      taskId: task.id,
+      projectPath,
+      documentUuid,
+      changes: [],
+      additions: [{
+        search: 'CAP 100NF 0603', designator: 'C4', value: '1uF', x: 6600, y: 10500,
+        maxPins: 2, netByPin: { '#1': 'BAT+', '#2': 'GND' },
+      }],
+      sessionId: edaSessionId,
+    });
+  } catch (error) {
+    duplicateRejected = error instanceof Error ? error.message : String(error);
+  }
+  check('重复位号的新增被拒', typeof duplicateRejected === 'string' && duplicateRejected.includes('C4'), duplicateRejected);
 
   const finalTask = await getTask(userId, task.id);
   check('任务仍可读且属于本人', finalTask.id === task.id, finalTask.id);

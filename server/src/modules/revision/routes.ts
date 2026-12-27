@@ -26,6 +26,13 @@ function requiredString(value: unknown, field: string): string {
   return value.trim();
 }
 
+function requiredNumber(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new AppError(400, `${field} 必须是有限数字`, 'INVALID_BODY');
+  }
+  return value;
+}
+
 function optionalString(value: unknown, field: string): string | undefined {
   if (value === undefined || value === null) return undefined;
   return requiredString(value, field);
@@ -86,7 +93,7 @@ revisionRouter.post(
   }),
 );
 
-// 最小差分改版：只改指定元件的值，改完导出网表并做差分 + 锁定项校验
+// 最小差分改版：定点改值或添加带网络映射的元件，改完导出网表并做差分 + 锁定项校验
 revisionRouter.post(
   '/:id/revise',
   asyncHandler(async (req, res) => {
@@ -96,15 +103,43 @@ revisionRouter.post(
 
     const body = (req.body ?? {}) as Record<string, unknown>;
     const projectPath = requiredString(body.projectPath, 'projectPath');
-    const rawChanges = body.changes;
-    if (!Array.isArray(rawChanges) || rawChanges.length === 0) {
-      throw new AppError(400, 'changes 必须是非空数组', 'INVALID_BODY');
+    const rawChanges = body.changes ?? [];
+    const rawAdditions = body.additions ?? [];
+    if (!Array.isArray(rawChanges) || !Array.isArray(rawAdditions)) {
+      throw new AppError(400, 'changes 与 additions 必须是数组', 'INVALID_BODY');
+    }
+    if (rawChanges.length === 0 && rawAdditions.length === 0) {
+      throw new AppError(400, 'changes 与 additions 不能同时为空', 'INVALID_BODY');
     }
     const changes = rawChanges.map((item) => {
       const change = (item ?? {}) as Record<string, unknown>;
       return {
         designator: requiredString(change.designator, 'changes[].designator'),
         value: requiredString(change.value, 'changes[].value'),
+      };
+    });
+    const additions = rawAdditions.map((item) => {
+      const addition = (item ?? {}) as Record<string, unknown>;
+      if (!addition.netByPin || typeof addition.netByPin !== 'object' || Array.isArray(addition.netByPin)) {
+        throw new AppError(400, 'additions[].netByPin 必须是对象', 'INVALID_BODY');
+      }
+      const netByPin = Object.fromEntries(
+        Object.entries(addition.netByPin as Record<string, unknown>).map(([pin, net]) => [pin, requiredString(net, `additions[].netByPin.${pin}`)]),
+      );
+      if (Object.keys(netByPin).length === 0) throw new AppError(400, 'additions[].netByPin 不能为空', 'INVALID_BODY');
+      const maxPins = addition.maxPins;
+      if (maxPins !== undefined && (typeof maxPins !== 'number' || !Number.isInteger(maxPins) || maxPins < 1)) {
+        throw new AppError(400, 'additions[].maxPins 必须是正整数', 'INVALID_BODY');
+      }
+      return {
+        search: requiredString(addition.search, 'additions[].search'),
+        designator: requiredString(addition.designator, 'additions[].designator'),
+        value: requiredString(addition.value, 'additions[].value'),
+        x: requiredNumber(addition.x, 'additions[].x'),
+        y: requiredNumber(addition.y, 'additions[].y'),
+        netByPin,
+        footprintHint: optionalString(addition.footprintHint, 'additions[].footprintHint'),
+        ...(typeof maxPins === 'number' ? { maxPins } : {}),
       };
     });
 
@@ -114,6 +149,7 @@ revisionRouter.post(
       projectPath,
       documentUuid: optionalString(body.documentUuid, 'documentUuid'),
       changes,
+      additions,
       baselineArtifactId: optionalString(body.baselineArtifactId, 'baselineArtifactId'),
       sessionId: optionalString(body.sessionId, 'sessionId'),
     });
