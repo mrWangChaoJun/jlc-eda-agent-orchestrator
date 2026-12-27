@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { existsSync } from 'node:fs';
 import { db } from '../../db/client.js';
 import { evalResults, tasks, testCases } from '../../db/schema.js';
 import { AppError } from '../../middleware/error-handler.js';
@@ -16,7 +17,13 @@ import type { CircuitSpec, GenerationResult } from './types.js';
 export const CASE_SLUG = 'case-generate';
 
 export interface GenerationSummary {
-  readonly project: { readonly name: string; readonly uuid: string; readonly pageUuid: string };
+  readonly project: {
+    readonly name: string;
+    readonly uuid: string;
+    readonly pageUuid: string;
+    /** 工程落盘绝对路径（已用 fs 复核存在）；查不到时为 null，调用方需自行提供 */
+    readonly path: string | null;
+  };
   readonly components: number;
   readonly netCount: number;
   readonly unmappedPins: readonly { readonly designator: string; readonly pins: readonly string[] }[];
@@ -134,8 +141,12 @@ export async function runGeneration(
 
     await db.update(tasks).set({ spec, updatedAt: new Date() }).where(eq(tasks.id, taskId));
 
+    // 工程路径由编辑器给出候选值，这里用 fs 复核，只有真实存在才对外返回。
+    const candidate = result.projectPathCandidate;
+    const projectPath = candidate && existsSync(candidate) ? candidate : null;
+
     return {
-      project: { name: result.projectName, uuid: result.projectUuid, pageUuid: result.pageUuid },
+      project: { name: result.projectName, uuid: result.projectUuid, pageUuid: result.pageUuid, path: projectPath },
       components: result.parts.length,
       netCount: result.netCount,
       unmappedPins: result.parts

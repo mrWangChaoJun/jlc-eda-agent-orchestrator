@@ -210,11 +210,30 @@ for (let i = 0; i < plan.parts.length; i += 1) {
 }
 
 const unmappedPinCount = results.reduce(function (sum, part) { return sum + part.unmappedPins.length; }, 0);
+
+// 4) 回传工程落盘路径候选，供后续改版（/revise）直接复用同一工程。
+// 实测（HALF_OFFLINE + eprj3）：getCurrentProjectInfo() 的 teamUuid 是工程根目录、
+// name 是根目录下的工程文件夹（以 / 开头）、friendlyName 是文件夹名，
+// 因此文件路径 = teamUuid + name + '/' + friendlyName + '.eprj3'。
+// 这里只给候选值，存在性由服务端用 fs 复核，避免把推测当事实。
+let projectPathCandidate = null;
+try {
+  const info = await eda.dmt_Project.getCurrentProjectInfo();
+  if (info && info.teamUuid && info.name && info.friendlyName) {
+    const root = String(info.teamUuid).replace(/\\/+$/, '');
+    const folder = String(info.name).startsWith('/') ? String(info.name) : '/' + String(info.name);
+    projectPathCandidate = root + folder + '/' + String(info.friendlyName) + '.eprj3';
+  }
+} catch (error) {
+  projectPathCandidate = null;
+}
+
 return {
   projectName: usedProjectName,
   friendlyName: usedFriendlyName,
   projectUuid: projectUuid,
   pageUuid: page.uuid,
+  projectPathCandidate: projectPathCandidate,
   parts: results,
   netCount: Object.keys(nets).length,
   unmappedPinCount: unmappedPinCount,

@@ -70,6 +70,8 @@ export interface GenerationResult {
   readonly projectName: string;
   readonly projectUuid: string;
   readonly pageUuid: string;
+  /** 编辑器给出的工程落盘候选路径；服务端会校验存在性后才对外返回 */
+  readonly projectPathCandidate?: string | undefined;
   readonly parts: readonly GeneratedPart[];
   readonly netCount: number;
   readonly unmappedPinCount: number;

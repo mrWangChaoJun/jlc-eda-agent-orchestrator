@@ -6,6 +6,7 @@ import { AppError } from '../../middleware/error-handler.js';
 import { requireOwnedSession } from '../eda/session.js';
 import { assertTaskId, getTask } from '../tasks/service.js';
 import { collectConstraints, listConstraints, verifyConstraints } from './constraints.js';
+import { runRevise } from './revise.js';
 import { diffArtifacts } from './service.js';
 
 export const revisionRouter = Router();
@@ -81,6 +82,41 @@ revisionRouter.post(
       afterArtifactId: requiredString(body.afterArtifactId, 'afterArtifactId'),
     });
     res.json({ ok: true, data: diff });
+  }),
+);
+
+// 最小差分改版：只改指定元件的值，改完导出网表并做差分 + 锁定项校验
+revisionRouter.post(
+  '/:id/revise',
+  asyncHandler(async (req, res) => {
+    const userId = currentUserId(req);
+    const taskId = assertTaskId(req.params.id ?? '');
+    await getTask(userId, taskId);
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const projectPath = requiredString(body.projectPath, 'projectPath');
+    const rawChanges = body.changes;
+    if (!Array.isArray(rawChanges) || rawChanges.length === 0) {
+      throw new AppError(400, 'changes 必须是非空数组', 'INVALID_BODY');
+    }
+    const changes = rawChanges.map((item) => {
+      const change = (item ?? {}) as Record<string, unknown>;
+      return {
+        designator: requiredString(change.designator, 'changes[].designator'),
+        value: requiredString(change.value, 'changes[].value'),
+      };
+    });
+
+    const result = await runRevise({
+      userId,
+      taskId,
+      projectPath,
+      documentUuid: optionalString(body.documentUuid, 'documentUuid'),
+      changes,
+      baselineArtifactId: optionalString(body.baselineArtifactId, 'baselineArtifactId'),
+      sessionId: optionalString(body.sessionId, 'sessionId'),
+    });
+    res.status(201).json({ ok: true, data: result });
   }),
 );
 
