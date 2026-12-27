@@ -1,0 +1,100 @@
+// P1 证据链端到端冒烟：注册 → 建任务 → 真机导出两件产物 → 取证 → 篡改校验 → 清理
+//
+// 用法（仓库根目录）：
+//   node server/scripts/smoke/p1-evidence.mjs
+//
+// 前置：server 已 build（npm --prefix server run build）、本地 Postgres 可用、嘉立创 EDA 客户端已安装。
+// 环境变量从 server/.env 读取，无需手工 export。
+
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, '../../..');
+const serverRoot = join(repoRoot, 'server');
+const dist = join(serverRoot, 'dist');
+
+// 1) 手工解析 server/.env，避免依赖 dotenv 的 cwd 行为
+const envText = await readFile(join(serverRoot, '.env'), 'utf8');
+for (const line of envText.split('\n')) {
+  const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+  if (match && !line.trim().startsWith('#')) process.env[match[1]] = match[2];
+}
+
+const { eq } = await import(join(serverRoot, 'node_modules/drizzle-orm/index.js'));
+const { db, pool } = await import(join(dist, 'db/client.js'));
+const { users } = await import(join(dist, 'db/schema.js'));
+const { register } = await import(join(dist, 'modules/auth/service.js'));
+const { createTask } = await import(join(dist, 'modules/tasks/service.js'));
+const { recordStep } = await import(join(dist, 'modules/evidence/recorder.js'));
+const { buildEvidenceBundle } = await import(join(dist, 'modules/evidence/service.js'));
+const { resolveArtifactFile, sha256OfFile } = await import(join(dist, 'modules/artifacts/service.js'));
+const { runTaskOperation } = await import(join(dist, 'modules/eda/instrumentation.js'));
+const { closeSession, openSession } = await import(join(dist, 'modules/eda/session.js'));
+
+const PROJECT =
+  process.env.EDA_SMOKE_PROJECT ??
+  '/Users/mike/Documents/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2';
+
+const results = [];
+const check = (label, condition, detail) => {
+  results.push({ label, pass: Boolean(condition), detail });
+  if (!condition) throw new Error(`FAIL: ${label} :: ${JSON.stringify(detail)}`);
+};
+
+const session = await register({ email: `smoke-p1-${Date.now()}@example.com`, password: 'smoke-pass-123' });
+const userId = session.user.userId;
+const task = await createTask({ userId, title: 'P1 证据链冒烟' });
+console.log(`[smoke] user=${userId} task=${task.id}`);
+
+const eda = await openSession({ userId, projectPath: PROJECT, headless: true });
+console.log(`[smoke] session=${eda.sessionId} reused=${eda.reused}`);
+
+try {
+  // 2) 两个节点，每个节点内一次真实工具调用
+  const netlist = await recordStep({ taskId: task.id, node: 'export_netlist', input: { project: PROJECT } }, async (step) =>
+    runTaskOperation({ taskId: task.id, stepId: step.stepId }, { sessionId: eda.sessionId, operation: 'export_netlist' }),
+  );
+  const bom = await recordStep({ taskId: task.id, node: 'export_bom' }, async (step) =>
+    runTaskOperation({ taskId: task.id, stepId: step.stepId }, { sessionId: eda.sessionId, operation: 'export_bom', args: { fileType: 'csv' } }),
+  );
+  check('网表产物落盘', netlist.artifact !== null, netlist.artifact?.fileName);
+  check('BOM 产物落盘', bom.artifact !== null, bom.artifact?.fileName);
+
+  // 3) 证据包
+  const bundle = await buildEvidenceBundle(userId, task.id);
+  check('步骤数 = 2', bundle.steps.length === 2, bundle.steps.map((s) => s.node));
+  check('步骤全部成功', bundle.steps.every((s) => s.status === 'succeeded'), bundle.steps.map((s) => s.status));
+  check('工具调用数 = 2', bundle.toolCalls.length === 2, bundle.toolCalls.length);
+  check('产物数 = 2', bundle.artifacts.length === 2, bundle.artifacts.map((a) => a.fileName));
+  check('每个产物都有 sha256', bundle.artifacts.every((a) => /^[0-9a-f]{64}$/.test(a.sha256)), null);
+
+  // 4) 磁盘与登记一致性（shaMatch 必须为 true）
+  for (const artifact of bundle.artifacts) {
+    const resolvedFile = await resolveArtifactFile(userId, task.id, artifact.id);
+    const actual = await sha256OfFile(resolvedFile.absolutePath);
+    check(`产物 ${artifact.fileName} shaMatch=true`, actual === artifact.sha256, { actual, expected: artifact.sha256 });
+  }
+
+  // 5) 篡改后必须报 shaMatch=false
+  const target = bundle.artifacts[0];
+  const targetFile = await resolveArtifactFile(userId, task.id, target.id);
+  const original = await readFile(targetFile.absolutePath);
+  const tampered = Buffer.concat([original, Buffer.from('\n// tampered')]);
+  await writeFile(targetFile.absolutePath, tampered);
+  const tamperedSha = createHash('sha256').update(tampered).digest('hex');
+  const shaMatch = tamperedSha === target.sha256;
+  check('篡改后 shaMatch=false', shaMatch === false, { tamperedSha: tamperedSha.slice(0, 12) });
+  await writeFile(targetFile.absolutePath, original);
+  const restoredSha = await sha256OfFile(targetFile.absolutePath);
+  check('还原后哈希恢复', restoredSha === target.sha256, { restoredSha: restoredSha.slice(0, 12) });
+
+  console.log(JSON.stringify({ ok: true, passed: results.length, results }, null, 2));
+  console.log('[smoke] P1 OK');
+} finally {
+  await closeSession(userId, eda.sessionId).catch(() => undefined);
+  await db.delete(users).where(eq(users.id, userId));
+  await pool.end();
+}

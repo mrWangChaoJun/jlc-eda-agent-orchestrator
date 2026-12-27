@@ -56,13 +56,27 @@ npm run dev               # http://localhost:5173
 | POST | `/api/auth/register` | 注册并返回 token |
 | POST | `/api/auth/login` | 登录并返回 token |
 | GET | `/api/auth/me` | 当前登录用户（需 Bearer） |
+| POST | `/api/tasks` | 新建任务 |
+| GET | `/api/tasks` | 任务列表（`limit` 1-100、`offset`） |
+| GET | `/api/tasks/:id` | 任务详情（跨用户 404） |
+| GET | `/api/tasks/:id/steps` | 执行步骤证据 |
+| GET | `/api/tasks/:id/artifacts` | 产物列表 |
+| GET | `/api/tasks/:id/evidence` | 完整证据包 JSON |
+| GET | `/api/tasks/:id/artifacts/:artifactId/download` | 下载产物（校验归属、路径与哈希） |
+
+P1 证据链冒烟（真机导出两件产物 + 篡改校验，跑完自动清理）：
+
+```bash
+npm --prefix server run build
+node server/scripts/smoke/p1-evidence.mjs
+```
 
 ## 四、当前状态
 
 - ✅ 前后端骨架、自建账号鉴权、健康检查、构建通过
 - ✅ EDA 基线层：客户端发现、命令树解析、会话生命周期、白名单操作、`invoke --code-file`
 - ✅ 三件套导出：网表 / BOM（xlsx、csv）/ Gerber，已在官方示例工程 `示例工程_快速入门.eprj2` 上实测成功，产物落盘并记录 sha256
-- ⏳ P1 观测层：任务/步骤/工具调用/模型调用落库 + 时间线 UI（进行中）
+- ✅ P1 观测层：8 张证据表、任务状态机（并发安全）、`recordStep` 步骤留痕、工具调用留痕、证据 API、时间线 UI、产物下载（哈希复查）
 - ⏳ P2 校验内核、P3 增量改版、P4 端到端生成、P5 多模型矩阵
 - ⏳ LangGraph 编排、生产库与多用户部署
 

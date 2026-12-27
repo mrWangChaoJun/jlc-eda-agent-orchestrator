@@ -49,6 +49,7 @@ onMounted(() => {
       <div class="account">
         <span>{{ auth.user?.email ?? '已登录' }}</span>
         <el-tag size="small" type="info">{{ auth.user?.role ?? 'member' }}</el-tag>
+        <el-button size="small" type="primary" @click="router.push({ name: 'tasks' })">任务与证据</el-button>
         <el-button size="small" @click="logout">退出</el-button>
       </div>
     </header>
