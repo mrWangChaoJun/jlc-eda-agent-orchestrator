@@ -1,4 +1,4 @@
-// P1 证据链端到端冒烟：注册 → 建任务 → 真机导出两件产物 → 取证 → 篡改校验 → 清理
+// P1 证据链端到端冒烟：注册 → 建任务 → 真机导出网表/BOM/Gerber → 取证 → 篡改校验 → 清理
 //
 // 用法（仓库根目录）：
 //   node server/scripts/smoke/p1-evidence.mjs
@@ -53,22 +53,35 @@ const eda = await openSession({ userId, projectPath: PROJECT, headless: true });
 console.log(`[smoke] session=${eda.sessionId} reused=${eda.reused}`);
 
 try {
-  // 2) 两个节点，每个节点内一次真实工具调用
+  // 2) 三个节点，每个节点内一次真实工具调用；覆盖出口判据要求的网表/BOM/Gerber。
   const netlist = await recordStep({ taskId: task.id, node: 'export_netlist', input: { project: PROJECT } }, async (step) =>
     runTaskOperation({ taskId: task.id, stepId: step.stepId }, { sessionId: eda.sessionId, operation: 'export_netlist' }),
   );
   const bom = await recordStep({ taskId: task.id, node: 'export_bom' }, async (step) =>
     runTaskOperation({ taskId: task.id, stepId: step.stepId }, { sessionId: eda.sessionId, operation: 'export_bom', args: { fileType: 'csv' } }),
   );
+  const gerber = await recordStep({ taskId: task.id, node: 'export_gerber' }, async (step) =>
+    runTaskOperation({ taskId: task.id, stepId: step.stepId }, { sessionId: eda.sessionId, operation: 'export_gerber' }),
+  );
   check('网表产物落盘', netlist.artifact !== null, netlist.artifact?.fileName);
   check('BOM 产物落盘', bom.artifact !== null, bom.artifact?.fileName);
+  check('Gerber 产物落盘', gerber.artifact !== null, gerber.artifact?.fileName);
+  if (gerber.artifactRow) {
+    const gerberFile = await resolveArtifactFile(userId, task.id, gerber.artifactRow.id);
+    const bytes = await readFile(gerberFile.absolutePath);
+    check('Gerber 是合法 ZIP 文件头', bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b, {
+      size: bytes.length, magic: bytes.subarray(0, 2).toString('ascii'),
+    });
+  } else {
+    check('Gerber 产物已登记', false, null);
+  }
 
   // 3) 证据包
   const bundle = await buildEvidenceBundle(userId, task.id);
-  check('步骤数 = 2', bundle.steps.length === 2, bundle.steps.map((s) => s.node));
+  check('步骤数 = 3', bundle.steps.length === 3, bundle.steps.map((s) => s.node));
   check('步骤全部成功', bundle.steps.every((s) => s.status === 'succeeded'), bundle.steps.map((s) => s.status));
-  check('工具调用数 = 2', bundle.toolCalls.length === 2, bundle.toolCalls.length);
-  check('产物数 = 2', bundle.artifacts.length === 2, bundle.artifacts.map((a) => a.fileName));
+  check('工具调用数 = 3', bundle.toolCalls.length === 3, bundle.toolCalls.length);
+  check('产物数 = 3', bundle.artifacts.length === 3, bundle.artifacts.map((a) => a.fileName));
   check('每个产物都有 sha256', bundle.artifacts.every((a) => /^[0-9a-f]{64}$/.test(a.sha256)), null);
 
   // 4) 磁盘与登记一致性（shaMatch 必须为 true）

@@ -60,6 +60,7 @@ revisionRouter.post(
       netlistArtifactId: requiredString(body.netlistArtifactId, 'netlistArtifactId'),
       sessionId,
       documentUuid: optionalString(body.documentUuid, 'documentUuid'),
+      pcbDocumentUuid: optionalString(body.pcbDocumentUuid, 'pcbDocumentUuid'),
       ...(typeof minPins === 'number' ? { criticalNetMinPins: minPins } : {}),
     });
     res.status(201).json({ ok: true, data: result });
@@ -108,8 +109,19 @@ revisionRouter.post(
     if (!Array.isArray(rawChanges) || !Array.isArray(rawAdditions)) {
       throw new AppError(400, 'changes 与 additions 必须是数组', 'INVALID_BODY');
     }
-    if (rawChanges.length === 0 && rawAdditions.length === 0) {
-      throw new AppError(400, 'changes 与 additions 不能同时为空', 'INVALID_BODY');
+    const rawBoardOutline = body.boardOutline;
+    let boardOutline: { widthDeltaMm: number } | undefined;
+    if (rawBoardOutline !== undefined) {
+      if (!rawBoardOutline || typeof rawBoardOutline !== 'object' || Array.isArray(rawBoardOutline)) {
+        throw new AppError(400, 'boardOutline 必须是对象', 'INVALID_BODY');
+      }
+      boardOutline = {
+        widthDeltaMm: requiredNumber((rawBoardOutline as Record<string, unknown>).widthDeltaMm, 'boardOutline.widthDeltaMm'),
+      };
+      if (boardOutline.widthDeltaMm === 0) throw new AppError(400, 'boardOutline.widthDeltaMm 不能为 0', 'INVALID_BODY');
+    }
+    if (rawChanges.length === 0 && rawAdditions.length === 0 && !boardOutline) {
+      throw new AppError(400, 'changes、additions 与 boardOutline 不能同时为空', 'INVALID_BODY');
     }
     const changes = rawChanges.map((item) => {
       const change = (item ?? {}) as Record<string, unknown>;
@@ -150,6 +162,8 @@ revisionRouter.post(
       documentUuid: optionalString(body.documentUuid, 'documentUuid'),
       changes,
       additions,
+      ...(boardOutline ? { boardOutline } : {}),
+      pcbDocumentUuid: optionalString(body.pcbDocumentUuid, 'pcbDocumentUuid'),
       baselineArtifactId: optionalString(body.baselineArtifactId, 'baselineArtifactId'),
       sessionId: optionalString(body.sessionId, 'sessionId'),
     });
@@ -174,6 +188,7 @@ revisionRouter.post(
       netlistArtifactId: requiredString(body.netlistArtifactId, 'netlistArtifactId'),
       sessionId,
       documentUuid: optionalString(body.documentUuid, 'documentUuid'),
+      pcbDocumentUuid: optionalString(body.pcbDocumentUuid, 'pcbDocumentUuid'),
     });
 
     if (!result.ok) {

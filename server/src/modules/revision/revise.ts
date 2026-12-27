@@ -31,6 +31,8 @@ export interface ReviseInput {
   readonly documentUuid?: string | undefined;
   readonly changes: readonly ReviseChange[];
   readonly additions?: readonly ReviseAddition[] | undefined;
+  readonly boardOutline?: { readonly widthDeltaMm: number } | undefined;
+  readonly pcbDocumentUuid?: string | undefined;
   readonly baselineArtifactId?: string | undefined;
   readonly sessionId?: string | undefined;
 }
@@ -45,6 +47,15 @@ export interface ReviseResult {
     readonly y: number;
     readonly pins: readonly { readonly pinNumber: string; readonly pinName: string; readonly net: string }[];
   }[];
+  readonly boardOutline: {
+    readonly pcbUuid: string;
+    readonly primitiveId: string;
+    readonly beforeSource: unknown[];
+    readonly afterSource: unknown[];
+    readonly lineWidth: number;
+    readonly beforeWidthMm: number;
+    readonly afterWidthMm: number;
+  } | null;
   readonly sessionId: string;
   readonly netlistArtifact: ArtifactRow | null;
   readonly diff: Awaited<ReturnType<typeof diffArtifacts>> | null;
@@ -60,7 +71,9 @@ const REVISE_SOURCE = `
 const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
 const changes = Array.isArray(args.changes) ? args.changes : [];
 const additions = Array.isArray(args.additions) ? args.additions : [];
-if (changes.length === 0 && additions.length === 0) throw new Error('changes 与 additions 均为空');
+if (changes.length === 0 && additions.length === 0 && !args.boardOutline) {
+  throw new Error('changes、additions 与 boardOutline 均为空');
+}
 
 const budget = 60000;
 const deadline = Date.now() + budget;
@@ -232,7 +245,63 @@ const consistent = await eda.sch_Document.waitForAllDocsConsistent({ timeoutMs: 
 if (!consistent || consistent.ok !== true) {
   throw new Error('改版后原理图未在 60s 内收敛：' + JSON.stringify(consistent || null));
 }
-return { pageUuid: pageUuid, applied: applied, added: added };
+let boardOutlineResult = null;
+if (args.boardOutline) {
+  const deltaMm = Number(args.boardOutline.widthDeltaMm);
+  if (!Number.isFinite(deltaMm) || deltaMm === 0) throw new Error('boardOutline.widthDeltaMm 必须是非零有限数字');
+  let boards = null;
+  const boardDeadline = Date.now() + 30000;
+  while (true) {
+    boards = await eda.dmt_Pcb.getAllPcbsInfo();
+    if (boards && boards.length > 0) break;
+    if (Date.now() > boardDeadline) throw new Error('当前工程没有 PCB，无法修改板框');
+    await new Promise(function (resolve) { setTimeout(resolve, 250); });
+  }
+  let board = boards[0];
+  if (args.pcbDocumentUuid) {
+    board = boards.find(function (item) { return item.uuid === args.pcbDocumentUuid; });
+    if (!board) throw new Error('指定 PCB 不在当前工程内：' + args.pcbDocumentUuid);
+  }
+  const pcbTabId = await eda.dmt_EditorControl.openDocument(board.uuid);
+  if (!pcbTabId || !(await eda.dmt_EditorControl.activateDocument(pcbTabId)) ||
+      !(await eda.dmt_EditorControl.waitForDocumentReady(pcbTabId, 30000))) {
+    throw new Error('板框改版时 PCB 未就绪');
+  }
+  const polylines = await eda.pcb_PrimitivePolyline.getAll();
+  const outlines = (polylines || []).filter(function (line) { return line.getState_Layer() === 11; });
+  if (!outlines || outlines.length !== 1) {
+    throw new Error('只支持修改唯一的矩形板框；当前板框折线数量为 ' + String(outlines ? outlines.length : 0));
+  }
+  const outline = outlines[0];
+  const primitiveId = outline.getState_PrimitiveId();
+  const beforeSource = outline.getState_Polygon().getSource();
+  if (!Array.isArray(beforeSource) || beforeSource[0] !== 'R' || typeof beforeSource[3] !== 'number') {
+    throw new Error('当前板框不是受支持的矩形 R 折线');
+  }
+  const deltaMil = deltaMm * 1000 / 25.4;
+  const afterSource = beforeSource.slice();
+  afterSource[3] = beforeSource[3] + deltaMil;
+  if (afterSource[3] <= 0) throw new Error('板框加宽后的宽度必须大于 0');
+  const polygon = eda.pcb_MathPolygon.createPolygon(afterSource);
+  await eda.pcb_PrimitivePolyline.modify(primitiveId, { polygon: polygon });
+  const refreshed = await eda.pcb_PrimitivePolyline.get(primitiveId);
+  const actualSource = refreshed.getState_Polygon().getSource();
+  if (Math.abs(Number(actualSource[3]) - afterSource[3]) > 0.0001) {
+    throw new Error('板框宽度回读不一致：期望 ' + afterSource[3] + ' mil，实际 ' + String(actualSource[3]));
+  }
+  const saved = await eda.pcb_Document.save();
+  if (saved === false) throw new Error('PCB 保存失败');
+  boardOutlineResult = {
+    pcbUuid: board.uuid,
+    primitiveId: primitiveId,
+    beforeSource: beforeSource,
+    afterSource: actualSource,
+    lineWidth: refreshed.getState_LineWidth(),
+    beforeWidthMm: beforeSource[3] * 25.4 / 1000,
+    afterWidthMm: Number(actualSource[3]) * 25.4 / 1000,
+  };
+}
+return { pageUuid: pageUuid, applied: applied, added: added, boardOutline: boardOutlineResult };
 `;
 
 /**
@@ -242,8 +311,8 @@ return { pageUuid: pageUuid, applied: applied, added: added };
  */
 export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
   const additions = input.additions ?? [];
-  if (input.changes.length === 0 && additions.length === 0) {
-    throw new AppError(400, 'changes 与 additions 不能同时为空', 'INVALID_BODY');
+  if (input.changes.length === 0 && additions.length === 0 && !input.boardOutline) {
+    throw new AppError(400, 'changes、additions 与 boardOutline 不能同时为空', 'INVALID_BODY');
   }
 
   const session = input.sessionId
@@ -260,6 +329,8 @@ export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
       args: {
         changes: input.changes,
         additions,
+        ...(input.boardOutline ? { boardOutline: input.boardOutline } : {}),
+        ...(input.pcbDocumentUuid ? { pcbDocumentUuid: input.pcbDocumentUuid } : {}),
         ...(input.documentUuid === undefined ? {} : { documentUuid: input.documentUuid }),
       },
       timeoutMs: 180_000,
@@ -267,6 +338,7 @@ export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
     const value = outcome.value as {
       applied?: readonly { designator: string; before: string; after: string }[];
       added?: ReviseResult['added'];
+      boardOutline?: ReviseResult['boardOutline'];
       pageUuid?: string;
     };
     if (!value || !Array.isArray(value.applied) || !Array.isArray(value.added)) {
@@ -293,6 +365,14 @@ export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
           netlistArtifactId: netlist.artifactRow.id,
           sessionId: session.sessionId,
           allowedComponents: additions.map((addition) => addition.designator),
+          ...(value.boardOutline ? {
+            pcbDocumentUuid: value.boardOutline.pcbUuid,
+            boardOutlineOverrides: [{
+              targetRef: `${value.boardOutline.pcbUuid}:${value.boardOutline.primitiveId}`,
+              source: value.boardOutline.afterSource,
+              lineWidth: value.boardOutline.lineWidth,
+            }],
+          } : input.pcbDocumentUuid ? { pcbDocumentUuid: input.pcbDocumentUuid } : {}),
           ...(pageUuid ? { documentUuid: pageUuid } : {}),
         })
       : null;
@@ -300,6 +380,7 @@ export async function runRevise(input: ReviseInput): Promise<ReviseResult> {
     return {
       applied: value.applied,
       added: value.added,
+      boardOutline: value.boardOutline ?? null,
       sessionId: session.sessionId,
       netlistArtifact: netlist.artifactRow,
       diff,

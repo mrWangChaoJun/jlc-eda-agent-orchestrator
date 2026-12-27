@@ -15,6 +15,7 @@ export interface CollectInput {
   readonly sessionId?: string | undefined;
   /** 限定原理图图页；不传则采集工程内全部图页。 */
   readonly documentUuid?: string | undefined;
+  readonly pcbDocumentUuid?: string | undefined;
   /** 关键网络阈值：连接引脚数 >= 该值才纳入锁定范围，默认 3。 */
   readonly criticalNetMinPins?: number | undefined;
 }
@@ -75,7 +76,7 @@ for (const page of pages) {
     if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
       throw new Error('元件坐标不是有效数字：' + designator);
     }
-    positions.push({ designator: designator, pageUuid: page.uuid, x: x, y: y });
+    positions.push({ primitiveId: id, designator: designator, pageUuid: page.uuid, x: x, y: y });
   }
 }
 return { positions: positions };
@@ -83,19 +84,22 @@ return { positions: positions };
 
 const LAYER_SOURCE = `
 if (typeof eda === 'undefined' || !eda || !eda.pcb_Layer) throw new Error('eda.pcb_Layer 不可用');
-
-// 实测：getTheNumberOfCopperLayers 依赖 PCB 画布订阅，未打开 PCB 时会报
-// “指定的主题消息在对应的画布内没有相关订阅”，因此必须先把 PCB 打开并激活。
+const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
 const budget = 60000;
 const deadline = Date.now() + budget;
 let boards = null;
 while (true) {
   boards = await eda.dmt_Pcb.getAllPcbsInfo();
   if (boards && boards.length > 0) break;
-  if (Date.now() > deadline) throw new Error('当前工程没有 PCB，无法读取铜层数');
+  if (Date.now() > deadline) throw new Error('当前工程没有 PCB，无法读取板框/铜层数');
   await new Promise(function (resolve) { setTimeout(resolve, 250); });
 }
-const tabId = await eda.dmt_EditorControl.openDocument(boards[0].uuid);
+let board = boards[0];
+if (args.pcbDocumentUuid) {
+  board = boards.find(function (item) { return item.uuid === args.pcbDocumentUuid; });
+  if (!board) throw new Error('指定 PCB 不在当前工程内：' + args.pcbDocumentUuid);
+}
+const tabId = await eda.dmt_EditorControl.openDocument(board.uuid);
 if (!tabId) throw new Error('打开 PCB 失败');
 const activated = await eda.dmt_EditorControl.activateDocument(tabId);
 if (!activated) throw new Error('激活 PCB 失败');
@@ -106,7 +110,16 @@ const count = await eda.pcb_Layer.getTheNumberOfCopperLayers();
 if (typeof count !== 'number' || !Number.isInteger(count) || count <= 0) {
   throw new Error('getTheNumberOfCopperLayers 未返回有效层数：' + String(count));
 }
-return { copperLayers: count };
+const polylines = await eda.pcb_PrimitivePolyline.getAll();
+const boardOutlines = (polylines || []).filter(function (line) { return line.getState_Layer() === 11; }).map(function (line) {
+  return {
+    pcbUuid: board.uuid,
+    primitiveId: line.getState_PrimitiveId(),
+    source: line.getState_Polygon().getSource(),
+    lineWidth: line.getState_LineWidth(),
+  };
+});
+return { pcbUuid: board.uuid, copperLayers: count, boardOutlines: boardOutlines };
 `;
 
 async function readNetlist(userId: string, taskId: string, artifactId: string): Promise<{ snapshot: NetlistSnapshot; fileName: string }> {
@@ -123,8 +136,8 @@ async function readNetlist(userId: string, taskId: string, artifactId: string): 
 
 /**
  * 采集可锁定的设计约束。
- * 网表可离线提供封装与关键网络；坐标和铜层数需要传入一个已打开该工程的编辑器会话。
- * 板框仍没有公开读接口，因此明确记 skipped，不伪造锁定值。
+ * 网表可离线提供封装与关键网络；坐标、板框和铜层数需要传入一个已打开该工程的编辑器会话。
+ * 板框通过 layer=11 的 PCB 折线读取；没有 PCB 时如实记 skipped。
  */
 export async function collectConstraints(input: CollectInput): Promise<CollectResult> {
   const { snapshot, fileName } = await readNetlist(input.userId, input.taskId, input.netlistArtifactId);
@@ -152,15 +165,15 @@ export async function collectConstraints(input: CollectInput): Promise<CollectRe
       const positions = (outcome.value as { positions?: unknown })?.positions;
       if (!Array.isArray(positions)) throw new Error('位置采集脚本未返回 positions 数组');
       for (const item of positions) {
-        const position = item as { designator?: unknown; pageUuid?: unknown; x?: unknown; y?: unknown };
-        if (typeof position.designator !== 'string' || typeof position.pageUuid !== 'string' ||
+        const position = item as { primitiveId?: unknown; designator?: unknown; pageUuid?: unknown; x?: unknown; y?: unknown };
+        if (typeof position.primitiveId !== 'string' || typeof position.designator !== 'string' || typeof position.pageUuid !== 'string' ||
             typeof position.x !== 'number' || typeof position.y !== 'number') {
           throw new Error('位置采集结果字段不完整');
         }
         rows.push({
           kind: 'position',
           targetRef: position.designator,
-          payload: { pageUuid: position.pageUuid, x: position.x, y: position.y },
+          payload: { primitiveId: position.primitiveId, pageUuid: position.pageUuid, x: position.x, y: position.y },
         });
       }
       if (positions.length === 0) skipped.push({ kind: 'position', reason: '目标图页内没有带位号的元件' });
@@ -169,22 +182,46 @@ export async function collectConstraints(input: CollectInput): Promise<CollectRe
     }
 
     try {
-      const outcome = await invokeSource({ sessionId: input.sessionId, source: LAYER_SOURCE, args: {}, timeoutMs: 60_000 });
-      const value = outcome.value as { copperLayers?: unknown };
+      const outcome = await invokeSource({
+        sessionId: input.sessionId,
+        source: LAYER_SOURCE,
+        args: input.pcbDocumentUuid ? { pcbDocumentUuid: input.pcbDocumentUuid } : {},
+        timeoutMs: 60_000,
+      });
+      const value = outcome.value as {
+        copperLayers?: unknown;
+        boardOutlines?: { pcbUuid: string; primitiveId: string; source: unknown[]; lineWidth: number }[];
+      };
       if (typeof value?.copperLayers === 'number') {
         rows.push({ kind: 'layers', targetRef: 'pcb', payload: { copperLayers: value.copperLayers } });
       } else {
         skipped.push({ kind: 'layers', reason: 'getTheNumberOfCopperLayers 未返回数字' });
       }
+      for (const outline of value?.boardOutlines ?? []) {
+        rows.push({
+          kind: 'boardOutline',
+          targetRef: `${outline.pcbUuid}:${outline.primitiveId}`,
+          payload: {
+            pcbUuid: outline.pcbUuid,
+            primitiveId: outline.primitiveId,
+            source: outline.source,
+            lineWidth: outline.lineWidth,
+          },
+        });
+      }
+      if ((value?.boardOutlines ?? []).length === 0) {
+        skipped.push({ kind: 'boardOutline', reason: 'PCB 内没有 layer=11 的板框折线' });
+      }
     } catch (error) {
-      skipped.push({ kind: 'layers', reason: error instanceof Error ? error.message : String(error) });
+      const reason = error instanceof Error ? error.message : String(error);
+      skipped.push({ kind: 'layers', reason });
+      skipped.push({ kind: 'boardOutline', reason });
     }
   } else {
     skipped.push({ kind: 'position', reason: '未提供 sessionId，元件坐标未采集' });
     skipped.push({ kind: 'layers', reason: '未提供 sessionId，铜层数未采集' });
+    skipped.push({ kind: 'boardOutline', reason: '未提供 sessionId，板框未采集' });
   }
-
-  skipped.push({ kind: 'boardOutline', reason: '客户端没有板框读接口（仅有 zoomToBoardOutline），本阶段不锁定板框' });
 
   // 覆盖式写入：同一任务重复采集时以最新一次为准，避免历史约束互相冲突。
   await db.delete(designConstraints).where(eq(designConstraints.taskId, input.taskId));
@@ -221,8 +258,11 @@ export interface VerifyInput {
   readonly netlistArtifactId: string;
   readonly sessionId?: string | undefined;
   readonly documentUuid?: string | undefined;
+  readonly pcbDocumentUuid?: string | undefined;
   /** 本次改版明确允许新增的元件；其新增引脚可加入已锁定网络，原有成员仍不得丢失。 */
   readonly allowedComponents?: readonly string[] | undefined;
+  /** 本次获批的板框新几何；只覆盖指定板框，其它锁定项仍按原值复核。 */
+  readonly boardOutlineOverrides?: readonly { targetRef: string; source: unknown; lineWidth: number }[] | undefined;
 }
 
 export interface VerifyResult {
@@ -242,7 +282,7 @@ export async function verifyConstraints(input: VerifyInput): Promise<VerifyResul
   const conflicts: ConstraintConflict[] = [];
   const skipped: { kind: string; reason: string }[] = [];
   let checkedCount = 0;
-  type ComponentPosition = { designator: string; pageUuid: string; x: number; y: number };
+  type ComponentPosition = { primitiveId: string; designator: string; pageUuid: string; x: number; y: number };
   let cachedPositions: readonly ComponentPosition[] | undefined;
 
   async function loadPositions(): Promise<readonly ComponentPosition[]> {
@@ -258,6 +298,25 @@ export async function verifyConstraints(input: VerifyInput): Promise<VerifyResul
     if (!Array.isArray(positions)) throw new Error('位置校验脚本未返回 positions 数组');
     cachedPositions = positions as readonly ComponentPosition[];
     return cachedPositions;
+  }
+
+  type PcbInfo = {
+    copperLayers: number;
+    boardOutlines: { pcbUuid: string; primitiveId: string; source: unknown[]; lineWidth: number }[];
+  };
+  let cachedPcbInfo: PcbInfo | undefined;
+
+  async function loadPcbInfo(): Promise<PcbInfo> {
+    if (cachedPcbInfo) return cachedPcbInfo;
+    if (!input.sessionId) throw new Error('未提供 sessionId');
+    const outcome = await invokeSource({
+      sessionId: input.sessionId,
+      source: LAYER_SOURCE,
+      args: input.pcbDocumentUuid ? { pcbDocumentUuid: input.pcbDocumentUuid } : {},
+      timeoutMs: 60_000,
+    });
+    cachedPcbInfo = outcome.value as PcbInfo;
+    return cachedPcbInfo;
   }
 
   for (const row of lockedRows) {
@@ -317,8 +376,10 @@ export async function verifyConstraints(input: VerifyInput): Promise<VerifyResul
         continue;
       }
       checkedCount += 1;
-      const actual = positions.find(
-        (item) => item.designator === row.targetRef && item.pageUuid === row.payload.pageUuid,
+      const actual = positions.find((item) =>
+        typeof row.payload.primitiveId === 'string'
+          ? item.primitiveId === row.payload.primitiveId
+          : item.designator === row.targetRef && item.pageUuid === row.payload.pageUuid,
       );
       const expected = { x: row.payload.x, y: row.payload.y };
       if (!actual) {
@@ -335,26 +396,52 @@ export async function verifyConstraints(input: VerifyInput): Promise<VerifyResul
       continue;
     }
 
-    if (row.kind === 'layers') {
+    if (row.kind === 'layers' || row.kind === 'boardOutline') {
       if (!input.sessionId) {
-        skipped.push({ kind: 'layers', reason: '未提供 sessionId，铜层数未校验' });
+        skipped.push({ kind: row.kind, reason: `${row.targetRef}：未提供 sessionId，PCB 约束未校验` });
         continue;
       }
+      let pcb: PcbInfo;
       try {
-        const outcome = await invokeSource({ sessionId: input.sessionId, source: LAYER_SOURCE, args: {}, timeoutMs: 60_000 });
-        const actual = (outcome.value as { copperLayers?: unknown })?.copperLayers;
-        checkedCount += 1;
-        if (actual !== row.payload.copperLayers) {
+        pcb = await loadPcbInfo();
+      } catch (error) {
+        if (!skipped.some((item) => item.kind === row.kind)) {
+          skipped.push({ kind: row.kind, reason: error instanceof Error ? error.message : String(error) });
+        }
+        continue;
+      }
+      checkedCount += 1;
+      if (row.kind === 'layers') {
+        if (pcb.copperLayers !== row.payload.copperLayers) {
           conflicts.push({
             kind: row.kind,
             targetRef: row.targetRef,
             expected: row.payload.copperLayers,
-            actual: actual ?? null,
+            actual: pcb.copperLayers,
             reason: '铜层数被改动',
           });
         }
-      } catch (error) {
-        skipped.push({ kind: 'layers', reason: error instanceof Error ? error.message : String(error) });
+        continue;
+      }
+
+      const actual = pcb.boardOutlines.find(
+        (item) => item.pcbUuid === row.payload.pcbUuid && item.primitiveId === row.payload.primitiveId,
+      );
+      const override = input.boardOutlineOverrides?.find((item) => item.targetRef === row.targetRef);
+      const expected = {
+        source: override?.source ?? row.payload.source,
+        lineWidth: override?.lineWidth ?? row.payload.lineWidth,
+      };
+      if (!actual) {
+        conflicts.push({ kind: row.kind, targetRef: row.targetRef, expected, actual: null, reason: '板框折线已不存在' });
+      } else if (JSON.stringify(actual.source) !== JSON.stringify(expected.source) || actual.lineWidth !== expected.lineWidth) {
+        conflicts.push({
+          kind: row.kind,
+          targetRef: row.targetRef,
+          expected,
+          actual: { source: actual.source, lineWidth: actual.lineWidth },
+          reason: '板框几何或线宽被改动',
+        });
       }
       continue;
     }
