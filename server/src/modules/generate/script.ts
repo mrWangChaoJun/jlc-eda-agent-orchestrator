@@ -31,11 +31,14 @@ await new Promise(function (resolve) { setTimeout(resolve, 1800); });
 let usedProjectName = projectName;
 let usedFriendlyName = friendlyName;
 
-async function findProjectByName(name) {
+async function findProjectByName(name, friendly) {
   const uuids = await eda.dmt_Project.getAllProjectsUuid();
   for (const uuid of uuids || []) {
     const info = await eda.dmt_Project.getProjectInfo(uuid);
-    if (info && String(info.projectName || info.friendlyName || '').trim() === name) return uuid;
+    if (!info) continue;
+    const projectMatched = String(info.projectName || '').trim() === name;
+    const friendlyMatched = friendly ? String(info.friendlyName || '').trim() === friendly : false;
+    if (projectMatched || friendlyMatched) return uuid;
   }
   return null;
 }
@@ -45,7 +48,7 @@ async function createProjectWithRetry() {
     const uuid = await eda.dmt_Project.createProject(usedFriendlyName, usedProjectName, undefined, undefined, 'P4 case-generate', undefined, 'eprj3');
     if (uuid) return uuid;
     await new Promise(function (resolve) { setTimeout(resolve, 1000); });
-    const existing = await findProjectByName(usedProjectName);
+    const existing = await findProjectByName(usedProjectName, usedFriendlyName);
     if (existing) return existing;
   }
   throw new Error('createProject 连续 3 次失败且回查不到同名工程（客户端可能未就绪或未登录）');

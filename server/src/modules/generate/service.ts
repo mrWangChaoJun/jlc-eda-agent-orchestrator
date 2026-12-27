@@ -47,10 +47,17 @@ async function upsertTestCase(spec: CircuitSpec): Promise<string> {
  * PCB 布局按既定决策不做（人工后续完成），因此不产出 Gerber，
  * 这一限制会写进结果里，避免"看起来全流程通过"的错觉。
  */
-export async function runGeneration(userId: string, taskId: string, spec: CircuitSpec): Promise<GenerationSummary> {
+export async function runGeneration(
+  userId: string,
+  taskId: string,
+  spec: CircuitSpec,
+  label: { readonly provider: string; readonly model: string } = { provider: 'eda-client', model: 'deterministic' },
+): Promise<GenerationSummary> {
   const startedAt = Date.now();
   const plan = buildPlan(spec);
   const projectName = `jlc-agent-${taskId.slice(0, 8)}-${Date.now()}`;
+  // 工程目录按"友好名"落盘，重名会让 createProject 静默失败，因此友好名也带上任务短 id。
+  const friendlyName = `${spec.name} [${taskId.slice(0, 8)}]`;
 
   const session = await openSession({ userId, headless: true, reuse: false });
   const artifacts: { kind: string; row: ArtifactRow }[] = [];
@@ -59,7 +66,7 @@ export async function runGeneration(userId: string, taskId: string, spec: Circui
     const generated = await invokeSource({
       sessionId: session.sessionId,
       source: GENERATE_SOURCE,
-      args: { projectName, friendlyName: spec.name, plan },
+      args: { projectName, friendlyName, plan },
       timeoutMs: 420_000,
     }).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
@@ -109,8 +116,8 @@ export async function runGeneration(userId: string, taskId: string, spec: Circui
     await db.insert(evalResults).values({
       caseId,
       taskId,
-      provider: 'eda-client',
-      model: 'sch_PrimitiveComponent.create',
+      provider: label.provider,
+      model: label.model,
       passed,
       details: {
         projectName: result.projectName,

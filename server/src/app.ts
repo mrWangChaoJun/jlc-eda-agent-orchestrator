@@ -6,6 +6,7 @@ import { authRouter } from './modules/auth/routes.js';
 import { checksRouter } from './modules/checks/routes.js';
 import { edaRouter } from './modules/eda/routes.js';
 import { evidenceRouter } from './modules/evidence/routes.js';
+import { acceptanceRouter, evalRouter } from './modules/eval/routes.js';
 import { generateRouter } from './modules/generate/routes.js';
 import { healthRouter } from './modules/health/routes.js';
 import { revisionRouter } from './modules/revision/routes.js';
@@ -38,6 +39,8 @@ export function createApp(): Express {
   app.use('/api/tasks', checksRouter);
   app.use('/api/tasks', revisionRouter);
   app.use('/api/tasks', generateRouter);
+  app.use('/api/tasks', acceptanceRouter);
+  app.use('/api/eval', evalRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

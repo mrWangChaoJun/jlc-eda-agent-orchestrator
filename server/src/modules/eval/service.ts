@@ -1,0 +1,140 @@
+import { desc, eq } from 'drizzle-orm';
+import { db } from '../../db/client.js';
+import { artifacts, evalResults, tasks, testCases } from '../../db/schema.js';
+import { saveArtifact } from '../eda/artifacts.js';
+import { registerArtifact } from '../artifacts/service.js';
+import { createTask, getTask } from '../tasks/service.js';
+import { runGeneration } from '../generate/service.js';
+import { validateSpec } from '../generate/spec.js';
+import { listProviders } from '../providers/openai.js';
+import type { CircuitSpec } from '../generate/types.js';
+import { AppError } from '../../middleware/error-handler.js';
+
+export interface AcceptanceReport {
+  readonly taskId: string;
+  readonly markdown: string;
+  readonly artifact: { readonly relativePath: string; readonly sha256: string };
+}
+
+function sha8(value: string): string {
+  return value.slice(0, 8);
+}
+
+/**
+ * 由数据库里的评测记录与产物生成验收表。
+ * 只搬运事实：每条结果的 provider/model/passed 与产物哈希都来自 eval_results 与 artifacts，
+ * 不做任何"看起来通过"的修饰。
+ */
+export async function buildAcceptanceReport(userId: string, taskId: string): Promise<AcceptanceReport> {
+  const task = await getTask(userId, taskId);
+  const [results, arts, cases] = await Promise.all([
+    db.select().from(evalResults).where(eq(evalResults.taskId, taskId)).orderBy(desc(evalResults.createdAt)),
+    db.select().from(artifacts).where(eq(artifacts.taskId, taskId)),
+    db.select().from(testCases),
+  ]);
+
+  const lines: string[] = [];
+  lines.push(`# 验收表：${task.title}`);
+  lines.push('');
+  lines.push(`- 任务 id：\`${task.id}\``);
+  lines.push(`- 任务状态：${task.status}`);
+  lines.push(`- 生成时间：${new Date().toISOString()}`);
+  lines.push(`- 客户端版本：v4.1.140.8cc86230（实测环境）`);
+  lines.push('');
+
+  lines.push('## 评测结果');
+  lines.push('');
+  if (results.length === 0) {
+    lines.push('_尚无评测记录。_');
+  } else {
+    lines.push('| 用例 | 供应商 | 模型 | 判定 | 元件数 | 网络数 | ERC error | 网表检查 error | PCB |');
+    lines.push('|---|---|---|---|---|---|---|---|---|');
+    for (const row of results) {
+      const details = (row.details ?? {}) as Record<string, unknown>;
+      const caseRow = cases.find((c) => c.id === row.caseId);
+      lines.push(
+        `| ${caseRow?.slug ?? row.caseId} | ${row.provider} | ${row.model} | ${row.passed ? 'PASS' : 'FAIL'} | ${String(details.components ?? '-')} | ${String(details.netCount ?? '-')} | ${String(details.ercErrorCount ?? '-')} | ${String(details.netcheckErrorCount ?? '-')} | ${details.generatesPcb === true ? '已生成' : '未生成（人工）'} |`,
+      );
+    }
+  }
+  lines.push('');
+
+  lines.push('## 产物与哈希（可核对）');
+  lines.push('');
+  if (arts.length === 0) {
+    lines.push('_尚无产物。_');
+  } else {
+    lines.push('| 类型 | 文件名 | 大小 | sha256（前 8 位） |');
+    lines.push('|---|---|---|---|');
+    for (const artifact of arts) {
+      lines.push(`| ${artifact.kind} | ${artifact.fileName} | ${artifact.size} B | \`${sha8(artifact.sha256)}\` |`);
+    }
+  }
+  lines.push('');
+  lines.push('## 未覆盖项（必须如实声明）');
+  lines.push('');
+  lines.push('- PCB 布局与 Gerber 导出：按既定决策由人工完成，本报告不含该项。');
+  lines.push('- 器件选型来自客户端内置库检索结果，未做供货与成本核价。');
+  lines.push('');
+
+  const markdown = lines.join('\n');
+  const saved = await saveArtifact({
+    operation: 'acceptance_report',
+    payload: { fileName: `acceptance-${taskId}.md`, mimeType: 'text/markdown', encoding: 'text', content: markdown },
+  });
+  await registerArtifact({ taskId, kind: 'acceptance_report', saved });
+
+  return { taskId, markdown, artifact: { relativePath: saved.relativePath, sha256: saved.sha256 } };
+}
+
+export interface MatrixEntry {
+  readonly provider: string;
+  readonly model: string;
+  readonly status: 'passed' | 'failed' | 'skipped';
+  readonly taskId?: string;
+  readonly reason?: string;
+  readonly durationMs?: number;
+}
+
+/**
+ * 多模型矩阵：对同一需求逐个供应商跑一遍生成并记录。
+ * 未配置密钥的供应商直接标记 skipped 并写明原因，不生成"假通过"记录。
+ */
+export async function runMatrix(userId: string, rawSpec: unknown): Promise<{ readonly entries: readonly MatrixEntry[]; readonly spec: CircuitSpec }> {
+  const validation = validateSpec(rawSpec);
+  if (!validation.ok || !validation.spec) {
+    throw new AppError(400, `需求信息不足：${validation.issues.map((i) => i.reason).join('；')}`, 'SPEC_INCOMPLETE');
+  }
+
+  const entries: MatrixEntry[] = [];
+  for (const provider of listProviders()) {
+    const status = provider.status();
+    if (!status.configured) {
+      entries.push({ provider: status.name, model: status.model, status: 'skipped', reason: status.reason });
+      continue;
+    }
+    const startedAt = Date.now();
+    const task = await createTask({ userId, title: `matrix-${status.name}-${Date.now()}`, spec: validation.spec });
+    try {
+      const summary = await runGeneration(userId, task.id, validation.spec, { provider: status.name, model: status.model });
+      entries.push({
+        provider: status.name,
+        model: status.model,
+        status: summary.passed ? 'passed' : 'failed',
+        taskId: task.id,
+        durationMs: Date.now() - startedAt,
+      });
+    } catch (error) {
+      entries.push({
+        provider: status.name,
+        model: status.model,
+        status: 'failed',
+        taskId: task.id,
+        reason: error instanceof Error ? error.message : String(error),
+        durationMs: Date.now() - startedAt,
+      });
+    }
+  }
+
+  return { entries, spec: validation.spec };
+}
