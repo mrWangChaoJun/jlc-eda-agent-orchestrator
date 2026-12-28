@@ -302,5 +302,12 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 - 变异二（本轮补做，覆盖走 HTTP 的路径穿越断言）：把源码 `artifacts/service.ts` 的越界判定改成恒假 → `npm run build` → 重启后端 → `p1-negative.mjs` `exit=1`，失败断言 `越界产物路径被拒绝 :: {"code":"ARTIFACT_FILE_MISSING",...}`；`git checkout` 还原源码、重新 build 并重启后 19/19 `pass: true`、`exit=0`
 - 结论：状态机与路径校验两处都被套件真实捕获，不是"永远通过"
 
+### 10.12 验收表对齐设计 §12 模板（本轮）
+
+- 设计文档 §12 要求验收表含「立项目标 / 实现方式 / 证据 / 复现命令 / 状态」。自动验收表此前缺「复现命令」，评审无法"直接拷贝执行"
+- `buildAcceptanceReport` 的评测表新增两列：**步骤数**（取自该任务 `task_steps` 行数，作为"实现方式/证据"的可核对摘要）与 **复现命令**（按用例 slug 映射到真实脚本：`case-generate → p4-generate.mjs`、`case-revise → p3-revise.mjs`、`case-repair → p2-repair.mjs`，其余回退 `demo.sh`）
+- 实测输出行：`| case-generate | qwen | qwen-plus | PASS | 16 | 14 | 0 | - | 0 | 未生成（人工） | 27 | \`node server/scripts/smoke/p4-generate.mjs\` |`（该行来自历史任务，故 PCB 列仍是旧值；新任务会显示「Gerber 已导出（布局人工）」）
+- README §五 验收表同步补「复现命令」列，并把每个用例对应到可执行脚本；断言数未变（p4 20、p6 42，总 245），故演示视频无需重渲染
+
 仍需外部输入的出口项：①其余 4 家的“每家一条可复现记录”，需配置 `OPENAI_/DEEPSEEK_/MOONSHOT_/ZHIPU_API_KEY` 后重跑 `p5-provider-real.mjs`（qwen 已产出真实记录，链路已验证）；②生成案例的人工 PCB 布局/布线产物，只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过。前者代码已就绪，后者属于既定人工范围。
 

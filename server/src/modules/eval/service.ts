@@ -1,6 +1,6 @@
 import { desc, eq } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { artifacts, evalResults, tasks, testCases } from '../../db/schema.js';
+import { artifacts, evalResults, taskSteps, tasks, testCases } from '../../db/schema.js';
 import { saveArtifact } from '../eda/artifacts.js';
 import { registerArtifact } from '../artifacts/service.js';
 import { createTask, getTask } from '../tasks/service.js';
@@ -23,16 +23,31 @@ function sha8(value: string): string {
 }
 
 /**
+ * 用例 → 复现命令（设计文档 §12 验收表模板要求"可直接拷贝执行"）。
+ * 只映射到仓库里真实存在的脚本，不做"理论上可以这样跑"的占位。
+ */
+const REPRO_COMMANDS: Record<string, string> = {
+  'case-generate': 'node server/scripts/smoke/p4-generate.mjs',
+  'case-revise': 'node server/scripts/smoke/p3-revise.mjs',
+  'case-repair': 'node server/scripts/smoke/p2-repair.mjs',
+};
+
+function reproCommandOf(slug: string): string {
+  return REPRO_COMMANDS[slug] ?? 'bash docs/demo/demo.sh';
+}
+
+/**
  * 由数据库里的评测记录与产物生成验收表。
  * 只搬运事实：每条结果的 provider/model/passed 与产物哈希都来自 eval_results 与 artifacts，
  * 不做任何"看起来通过"的修饰。
  */
 export async function buildAcceptanceReport(userId: string, taskId: string): Promise<AcceptanceReport> {
   const task = await getTask(userId, taskId);
-  const [results, arts, cases] = await Promise.all([
+  const [results, arts, cases, steps] = await Promise.all([
     db.select().from(evalResults).where(eq(evalResults.taskId, taskId)).orderBy(desc(evalResults.createdAt)),
     db.select().from(artifacts).where(eq(artifacts.taskId, taskId)),
     db.select().from(testCases),
+    db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)),
   ]);
 
   const lines: string[] = [];
@@ -49,13 +64,14 @@ export async function buildAcceptanceReport(userId: string, taskId: string): Pro
   if (results.length === 0) {
     lines.push('_尚无评测记录。_');
   } else {
-    lines.push('| 用例 | 供应商 | 模型 | 判定 | 元件数 | 网络数 | ERC error | DRC error | 网表检查 error | PCB |');
-    lines.push('|---|---|---|---|---|---|---|---|---|---|');
+    lines.push('| 用例 | 供应商 | 模型 | 判定 | 元件数 | 网络数 | ERC error | DRC error | 网表检查 error | PCB | 步骤数 | 复现命令 |');
+    lines.push('|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const row of results) {
       const details = (row.details ?? {}) as Record<string, unknown>;
       const caseRow = cases.find((c) => c.id === row.caseId);
+      const slug = caseRow?.slug ?? row.caseId;
       lines.push(
-        `| ${caseRow?.slug ?? row.caseId} | ${row.provider} | ${row.model} | ${row.passed ? 'PASS' : 'FAIL'} | ${String(details.components ?? '-')} | ${String(details.netCount ?? '-')} | ${String(details.ercErrorCount ?? '-')} | ${String(details.drcErrorCount ?? '-')} | ${String(details.netcheckErrorCount ?? '-')} | ${details.generatesPcb === true ? '已生成' : details.gerberExported === true ? 'Gerber 已导出（布局人工）' : '未生成（人工）'} |`,
+        `| ${slug} | ${row.provider} | ${row.model} | ${row.passed ? 'PASS' : 'FAIL'} | ${String(details.components ?? '-')} | ${String(details.netCount ?? '-')} | ${String(details.ercErrorCount ?? '-')} | ${String(details.drcErrorCount ?? '-')} | ${String(details.netcheckErrorCount ?? '-')} | ${details.generatesPcb === true ? '已生成' : details.gerberExported === true ? 'Gerber 已导出（布局人工）' : '未生成（人工）'} | ${steps.length} | \`${reproCommandOf(slug)}\` |`,
       );
     }
   }

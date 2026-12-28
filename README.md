@@ -148,23 +148,24 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
 
 ## 五、目标验收表（2026-12-27 实测）
 
-| 案例 | 输入 | 判定依据 | 状态 |
-|---|---|---|---|
-| **Agent 主流程** | 一句话需求（含任务标题作为项目名来源） | 五阶段顺序固定且全 succeeded；`qwen-plus` 真实调用（token/时延入 `model_runs`）；16 器件 / 14 网络；ERC 与网表检查通过；产物含网表/BOM/验收表并带 sha256；任务状态 `succeeded`；产物可预览；UI 实测 PASS | ✅ 通过（41 断言 + 浏览器实测） |
-| Agent 反例 | 空需求 / 未知供应商 / 需求缺字段 / 跨用户 / 无密钥 | 空需求 400 停在 `intake`；未知供应商 400 `PROVIDER_UNKNOWN` 且无 `model_runs`；缺字段 400 停在 `spec_extract`/`spec_check` 且零产物；跨用户与不存在任务 404；无密钥 409 `PROVIDER_NOT_CONFIGURED`、无 `model_runs`、零产物；以上失败均带非空 `nextAction` 且指向正确动作（实测见 [ui-agent-nextaction.jpg](docs/demo/ui-agent-nextaction.jpg)） | ✅ 通过 |
-| P1 负例 | 外键不存在 / 越权状态迁移 / 并发 finish / 未知操作 / 越界路径 / 跨用户 / 非法 id | 外键 23503；`pending→succeeded` 与 `succeeded→running` 均 409；并发仅一次成功；未知操作留 `ok=false` + `EDA_OPERATION_UNKNOWN`；失败步骤 `status=failed`；越界路径 400 `ARTIFACT_PATH_INVALID`；跨用户 404；缺凭证 401 | ✅ 通过（17 断言） |
-| P2 格式校验反例 | 删掉真实 `.esch2` 中间一行 | 有效文件 `format.ok=true` 且 0 error；写坏后 `format.ok=false`、`errorCount>0`、逐条 `problems`；两次报告各登记一份 `check_report` 且 sha256 不同；缺 `sourceFile` 记 `skipped`；文件不存在 400 `SOURCE_FILE_NOT_FOUND`；HTTP 接口同样判 false | ✅ 通过（14 断言） |
-| 三件套与证据链 | 官方示例工程导出网表 / BOM / Gerber | 三个步骤与工具调用全部留痕；Gerber 非空且有 ZIP 文件头；下载哈希一致；篡改返回 409，恢复后重新可读 | ✅ 通过 |
-| case-generate | “锂电池 Type-C 充电 + 555 呼吸灯” | 16 器件 / 14 网络；ERC 0 error 0 warning；网表检查 0 error；三件套齐全（网表 / BOM / Gerber，Gerber 为合法 ZIP 且带 sha256）；验收表标注「Gerber 已导出（布局人工）」 | ✅ 通过（布局/布线人工） |
-| case-generate 反例 | 需求缺字段 / 充电电流 0 / 跨用户读取 | 400 `SPEC_INCOMPLETE` + 逐项 issues；超范围 400；跨用户 404 | ✅ 通过 |
-| case-revise：改值 | R1 从 1.2k 改 1.5k | 38 项约束全部实际复核；网表 `changeCount=0`；移动 R1 会报位置冲突，恢复后通过 | ✅ 通过 |
-| case-revise：新增去耦电容 | C4 100nF 接 BAT+ / GND | 差异恰好为新增 C4 及两个预期网络成员；无其它元件、封装或引脚变化；ERC/netcheck 通过；重复位号被拒 | ✅ 通过 |
-| case-revise：板框 | 示例工程副本板宽加 5mm | 80→85→80mm；82 项约束全复核；未带获批覆盖值时报板框冲突；改版前后 DRC 分类计数一致 | ✅ 几何与增量检查通过（示例基线并非零 DRC） |
-| case-repair | 注入 R5.1 断线、R5.2 错接 GND、R1 异封装 | 修复前检出两类引脚差异和 1 处封装差异；定点修复后与基线零差异，ERC/netcheck 通过；重复执行幂等；整体删元件返回 `REPAIR_UNSUPPORTED` | ✅ 通过（限定可判定差异） |
-| 模型接入：无密钥 | 未配置任何 `*_API_KEY` | 5 家供应商如实未配置；`/spec` 409；矩阵全 skipped | ✅ 拒绝伪造通过 |
-| 模型接入：本地桩矩阵 | 本地 OpenAI 兼容 HTTP 桩 | 需求不一致时生成前失败且零产物；一致时真实调用模型、写 `model_runs`、真机生成并进入验收表 | ✅ 链路通过（不代表真实厂商） |
-| 真实厂商：qwen（阿里云百炼） | `qwen-plus`，矩阵需求与原需求一致 | `model_runs` 记录 252 prompt / 78 completion tokens、时延 2033ms；矩阵 `PASS`、矩阵任务 39.3s；产物网表/BOM 带 sha256；验收表出现该厂商 `case-generate` + `qwen` + `qwen-plus` = PASS 的行 | ✅ 通过（26 断言，`p5-provider-real.mjs`） |
-| 真实厂商反例：端点不可达 | 配置了 key 但 base url 指向死端口 | 该供应商 `failed`（不是 skipped、不是 passed），原因 `fetch failed`；无产物、无 PASS 的 `eval_results`、无伪造 token 用量 | ✅ 通过 |
+| 案例 | 立项目标（输入） | 实现方式与判定依据 | 复现命令 | 状态 |
+|---|---|---|---|---|
+| **Agent 主流程** | 一句话需求（含任务标题作为项目名来源） | 五阶段顺序固定且全 succeeded；`qwen-plus` 真实调用（token/时延入 `model_runs`）；16 器件 / 14 网络；ERC 与网表检查通过；产物含网表/BOM/验收表并带 sha256；任务状态 `succeeded`；产物可预览；UI 实测 PASS | `node server/scripts/smoke/p6-agent.mjs` | ✅ 通过（42 断言 + 浏览器实测） |
+| Agent 反例 | 空需求 / 未知供应商 / 需求缺字段 / 跨用户 / 无密钥 | 空需求 400 停在 `intake`；未知供应商 400 `PROVIDER_UNKNOWN` 且无 `model_runs`；缺字段 400 停在 `spec_extract`/`spec_check` 且零产物；跨用户与不存在任务 404；无密钥 409 `PROVIDER_NOT_CONFIGURED`、无 `model_runs`、零产物；以上失败均带非空 `nextAction` 且指向正确动作（实测见 [ui-agent-nextaction.jpg](docs/demo/ui-agent-nextaction.jpg)） | 同上 | ✅ 通过 |
+| P1 负例 | 外键不存在 / 越权状态迁移 / 并发 finish / 未知操作 / 越界路径 / 跨用户 / 非法 id / 分页 / 写接口越权 | 外键 23503；`pending→succeeded` 与 `succeeded→running` 均 409；并发仅一次成功；未知操作留 `ok=false` + `EDA_OPERATION_UNKNOWN`；失败步骤 `status=failed`；越界路径 400 `ARTIFACT_PATH_INVALID`；跨用户 404；缺凭证 401；`limit=0` 400；跨用户写接口 404 | `node server/scripts/smoke/p1-negative.mjs` | ✅ 通过（19 断言） |
+| 迁移基线 | server/.env 的 DATABASE_URL | `drizzle-kit migrate` 对真库 exit 0；两份迁移 SQL 重放到临时 schema 后 9 表、唯一索引、枚举、外键均生效（23503），跑完 DROP SCHEMA | `node server/scripts/smoke/p0-migrations.mjs` | ✅ 通过（10 断言） |
+| P2 格式校验反例 | 删掉真实 `.esch2` 中间一行 | 有效文件 `format.ok=true` 且 0 error；写坏后 `format.ok=false`、`errorCount>0`、逐条 `problems`；两次报告各登记一份 `check_report` 且 sha256 不同；缺 `sourceFile` 记 `skipped`；文件不存在 400 `SOURCE_FILE_NOT_FOUND`；HTTP 接口同样判 false | `node server/scripts/smoke/p2-format.mjs` | ✅ 通过（14 断言） |
+| 三件套与证据链 | 官方示例工程导出网表 / BOM / Gerber | 三个步骤与工具调用全部留痕；Gerber 非空且有 ZIP 文件头；下载哈希一致；篡改返回 409，恢复后重新可读；HTTP 证据包与本地构建一致 | `node server/scripts/smoke/p1-evidence.mjs` | ✅ 通过（17 断言） |
+| case-generate | “锂电池 Type-C 充电 + 555 呼吸灯” | 16 器件 / 14 网络；ERC 0 error 0 warning；网表检查 0 error；三件套齐全（网表 / BOM / Gerber，Gerber 为合法 ZIP 且带 sha256）；验收表标注「Gerber 已导出（布局人工）」 | `node server/scripts/smoke/p4-generate.mjs` | ✅ 通过（布局/布线人工） |
+| case-generate 反例 | 需求缺字段 / 充电电流 0 / 跨用户读取 | 400 `SPEC_INCOMPLETE` + 逐项 issues（缺 `inputVoltage` 时明确指向该字段）；越界值 400；跨用户 404；两类反例均零产物 | 同上 | ✅ 通过 |
+| case-revise：改值 | R1 从 1.2k 改 1.5k | 38 项约束全部实际复核；网表 `changeCount=0`；移动 R1 会报位置冲突，恢复后通过 | `node server/scripts/smoke/p3-revise.mjs` | ✅ 通过（34 断言） |
+| case-revise：新增去耦电容 | C4 100nF 接 BAT+ / GND | 差异恰好为新增 C4 及两个预期网络成员；无其它元件、封装或引脚变化；ERC/netcheck 通过；重复位号被拒 | 同上 | ✅ 通过 |
+| case-revise：板框 | 示例工程副本板宽加 5mm | 80→85→80mm；82 项约束全复核；未带获批覆盖值时报板框冲突；改版前后 DRC 分类计数一致 | `node server/scripts/smoke/p3-board.mjs` | ✅ 几何与增量检查通过（示例基线并非零 DRC） |
+| case-repair | 注入 R5.1 断线、R5.2 错接 GND、R1 异封装 | 修复前检出两类引脚差异和 1 处封装差异；定点修复后与基线零差异，ERC/netcheck 通过；重复执行幂等；整体删元件返回 `REPAIR_UNSUPPORTED` | `node server/scripts/smoke/p2-repair.mjs` | ✅ 通过（限定可判定差异） |
+| 模型接入：无密钥 | 未配置任何 `*_API_KEY` | 5 家供应商如实未配置；`/spec` 409；矩阵全 skipped | `node server/scripts/smoke/p5-spec.mjs` | ✅ 拒绝伪造通过 |
+| 模型接入：本地桩矩阵 | 本地 OpenAI 兼容 HTTP 桩 | 需求不一致时生成前失败且零产物；一致时真实调用模型、写 `model_runs`、真机生成并进入验收表 | `node server/scripts/smoke/p5-provider-stub.mjs` | ✅ 链路通过（不代表真实厂商） |
+| 真实厂商：qwen（阿里云百炼） | `qwen-plus`，矩阵需求与原需求一致 | `model_runs` 记录 252 prompt / 78 completion tokens、时延 2033ms；矩阵 `PASS`、矩阵任务 39.3s；产物网表/BOM 带 sha256；验收表出现该厂商 `case-generate` + `qwen` + `qwen-plus` = PASS 的行 | `node server/scripts/smoke/p5-provider-real.mjs` | ✅ 通过（26 断言） |
+| 真实厂商反例：端点不可达 | 配置了 key 但 base url 指向死端口 | 该供应商 `failed`（不是 skipped、不是 passed），原因 `fetch failed`；无产物、无 PASS 的 `eval_results`、无伪造 token 用量 | 同上 | ✅ 通过 |
 
 ## 六、明确未覆盖（如实声明）
 
