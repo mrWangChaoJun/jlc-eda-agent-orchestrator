@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { asyncHandler } from '../../lib/async-handler.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error-handler.js';
-import { createTask, getTask, listTasks } from './service.js';
+import { createTask, getTask, listTasks, listTaskSteps } from './service.js';
 
 export const tasksRouter = Router();
 
@@ -65,7 +65,10 @@ tasksRouter.get(
   '/:id',
   asyncHandler(async (req, res) => {
     const userId = currentUserId(req);
-    const task = await getTask(userId, req.params.id ?? '');
-    res.json({ ok: true, data: task });
+    const taskId = req.params.id ?? '';
+    const task = await getTask(userId, taskId);
+    // 详情带步骤摘要（计划 T1.5）：一次请求就能渲染时间线，与 /steps、证据包同源。
+    const steps = await listTaskSteps(userId, taskId);
+    res.json({ ok: true, data: { ...task, steps } });
   }),
 );

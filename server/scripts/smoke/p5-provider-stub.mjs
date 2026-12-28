@@ -6,7 +6,7 @@
 // 重要说明（避免误读）：
 // - 本脚本启动的是**本地桩**（127.0.0.1 上的假 /chat/completions），用于验证代码路径，
 //   不代表任何真实厂商的调用结果；真实厂商记录必须配置 *_API_KEY 后由 /api/eval/matrix 产出。
-// - 会在 3002 端口临时拉起一个后端实例（连同一个库），跑完自动清理用户与子进程。
+// - 会临时拉起一个后端实例（动态取空闲端口，避免与本机其它服务撞端口），跑完自动清理用户与子进程。
 //
 // 前置：npm --prefix server run build；本地 Postgres 可用。
 
@@ -15,6 +15,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort, waitForServer } from './lib/child-server.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const serverRoot = resolve(here, '../..');
@@ -67,12 +68,13 @@ const stub = createServer((req, res) => {
 await new Promise((done) => stub.listen(0, '127.0.0.1', done));
 const stubPort = stub.address().port;
 
-// 2) 在 3002 拉起第二个后端实例，把 openai 供应商指向本地桩
+// 2) 拉起第二个后端实例（动态端口），把 openai 供应商指向本地桩
+const childPort = await freePort();
 const child = spawn(process.execPath, ['dist/index.js'], {
   cwd: serverRoot,
   env: {
     ...process.env,
-    PORT: '3002',
+    PORT: String(childPort),
     OPENAI_BASE_URL: `http://127.0.0.1:${stubPort}/v1`,
     OPENAI_API_KEY: 'stub-key-not-a-real-secret',
     OPENAI_MODEL: 'stub-model-1',
@@ -95,26 +97,16 @@ const token = session.token;
 const task = await createTask({ userId, title: 'P5 供应商链路（本地桩）' });
 
 try {
-  const deadline = Date.now() + 30000;
-  while (true) {
-    try {
-      const res = await fetch('http://127.0.0.1:3002/api/health');
-      if (res.ok) break;
-    } catch {
-      // 还没起来
-    }
-    if (Date.now() > deadline) throw new Error(`临时后端未在 30s 内就绪：${childLog.slice(-400)}`);
-    await new Promise((done) => setTimeout(done, 300));
-  }
+  await waitForServer(childPort, () => childLog);
 
-  const providers = await (await fetch('http://127.0.0.1:3002/api/eval/providers', {
+  const providers = await (await fetch(`http://127.0.0.1:${childPort}/api/eval/providers`, {
     headers: { Authorization: `Bearer ${token}` },
   })).json();
   const openai = (providers.data?.items ?? []).find((item) => item.name === 'openai');
   check('桩配置下 openai 供应商显示已配置', openai?.configured === true, openai);
   check('未配置的供应商仍如实标记', (providers.data?.items ?? []).some((item) => !item.configured), providers.data?.items);
 
-  const res = await fetch(`http://127.0.0.1:3002/api/tasks/${task.id}/spec`, {
+  const res = await fetch(`http://127.0.0.1:${childPort}/api/tasks/${task.id}/spec`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ prompt: '5V Type-C 输入，给 3.7V 锂电池充电，800mA，带充电指示和呼吸灯' }),
@@ -131,7 +123,7 @@ try {
   check('留痕供应商与模型正确', rows[0]?.provider === 'openai' && rows[0]?.model === 'stub-model-1', rows[0]);
 
   // 矩阵反例：桩返回 800mA，而矩阵需求是 900mA，必须在生成前失败，不能贴标签跑通。
-  const mismatchRes = await fetch('http://127.0.0.1:3002/api/eval/matrix', {
+  const mismatchRes = await fetch(`http://127.0.0.1:${childPort}/api/eval/matrix`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ spec: { ...SPEC, chargeCurrentMa: 900 } }),
   });
@@ -143,7 +135,7 @@ try {
   check('失败矩阵没有生成产物', mismatchArtifacts.length === 0, mismatchArtifacts);
 
   // 正常路径：模型真实被调用且抽取一致后，才执行同一 spec 的真机生成。
-  const matrixRes = await fetch('http://127.0.0.1:3002/api/eval/matrix', {
+  const matrixRes = await fetch(`http://127.0.0.1:${childPort}/api/eval/matrix`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ spec: SPEC }),
   });
@@ -156,7 +148,7 @@ try {
   check('其余未配置供应商仍 skipped', matrixBody?.data?.entries?.filter((item) => item.provider !== 'openai').every((item) => item.status === 'skipped'), matrixBody?.data?.entries);
   const matrixRuns = await db.select().from(modelRuns).where(eq(modelRuns.taskId, matrixEntry.taskId));
   check('矩阵任务独立留痕 model_runs', matrixRuns.length === 1 && matrixRuns[0].provider === 'openai', matrixRuns);
-  const acceptanceRes = await fetch(`http://127.0.0.1:3002/api/tasks/${matrixEntry.taskId}/acceptance`, {
+  const acceptanceRes = await fetch(`http://127.0.0.1:${childPort}/api/tasks/${matrixEntry.taskId}/acceptance`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   const acceptance = await acceptanceRes.json().catch(() => null);

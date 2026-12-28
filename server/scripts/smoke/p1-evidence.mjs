@@ -104,6 +104,29 @@ try {
   const restoredSha = await sha256OfFile(targetFile.absolutePath);
   check('还原后哈希恢复', restoredSha === target.sha256, { restoredSha: restoredSha.slice(0, 12) });
 
+  // 3b) 同一份证据经 HTTP 取回也必须一致：证据包可下载且能被脚本二次校验（P1 完成定义 #5）
+  const BASE = process.env.SMOKE_BASE_URL ?? 'http://127.0.0.1:3001';
+  const httpGet = async (path) => {
+    const res = await fetch(BASE + path, { headers: { Authorization: `Bearer ${session.token}` } });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  const detail = await httpGet(`/api/tasks/${task.id}`);
+  check(
+    '详情接口带步骤摘要',
+    detail.status === 200 && (detail.body?.data?.steps ?? []).length === bundle.steps.length,
+    { status: detail.status, steps: (detail.body?.data?.steps ?? []).length },
+  );
+  const viaHttp = await httpGet(`/api/tasks/${task.id}/evidence`);
+  check('证据包可经 HTTP 下载', viaHttp.status === 200 && viaHttp.body?.data?.task?.id === task.id, viaHttp.status);
+  check(
+    'HTTP 证据包与本地构建一致（步骤 + 产物哈希）',
+    JSON.stringify((viaHttp.body?.data?.steps ?? []).map((item) => item.node)) ===
+      JSON.stringify(bundle.steps.map((item) => item.node)) &&
+      JSON.stringify((viaHttp.body?.data?.artifacts ?? []).map((item) => item.sha256).sort()) ===
+        JSON.stringify(bundle.artifacts.map((item) => item.sha256).sort()),
+    { httpSteps: (viaHttp.body?.data?.steps ?? []).length, localSteps: bundle.steps.length },
+  );
+
   console.log(JSON.stringify({ ok: true, passed: results.length, results }, null, 2));
   console.log('[smoke] P1 OK');
 } finally {

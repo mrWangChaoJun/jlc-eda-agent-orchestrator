@@ -7,6 +7,8 @@ export interface TaskRow {
   spec: unknown;
   createdAt: string;
   updatedAt: string;
+  /** 仅详情接口返回：步骤摘要，列表接口不带。 */
+  steps?: TaskStepRow[];
 }
 
 export interface TaskStepRow {

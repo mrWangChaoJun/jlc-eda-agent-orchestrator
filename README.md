@@ -104,7 +104,7 @@ node server/scripts/smoke/p5-provider-real.mjs  # 真实厂商矩阵：需至少
 
 演示视频与演示脚本：
 
-- [demo.mp4](docs/demo/demo.mp4)：十段真机执行的原始输出回放（433s，1280×720，196 项断言全部 `pass: true`，零失败行），`t=` 为每行真实产生的时间。该视频录制于补 `nextAction` 断言之前；`p6-agent.mjs` 现为 41 断言，重跑 `build-video.py` 的总断言数会变为 204
+- [demo.mp4](docs/demo/demo.mp4)：十段真机执行的原始输出回放（441s，1280×720，207 项断言全部 `pass: true`，十段均 `[exit] 0`、零失败行），`t=` 为每行真实产生的时间。视频由 `python3 docs/demo/build-video.py` 重新执行全部脚本后渲染，不是屏幕录制
 - `bash docs/demo/demo.sh`：一次跑完同样的十段演示；任何失败都会中断（不跳过、不改写成通过）
 - `python3 docs/demo/build-video.py`：重新执行十段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
 
@@ -131,7 +131,7 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
 - ✅ 前后端骨架、自建账号鉴权、健康检查、构建通过
 - ✅ EDA 基线层：客户端发现、命令树解析、会话生命周期、白名单操作、`invoke --code-file`
 - ✅ 三件套导出：网表 / BOM（xlsx、csv）/ Gerber，已在官方示例工程 `示例工程_快速入门.eprj2` 上实测成功，产物落盘并记录 sha256
-- ✅ P1 观测层：8 张证据表、任务状态机（并发安全）、`recordStep` 步骤留痕、工具调用留痕、证据 API、时间线 UI、产物下载（哈希复查）
+- ✅ P1 观测层：8 张证据表、任务状态机（并发安全）、`recordStep` 步骤留痕、工具调用留痕、证据 API、时间线 UI、产物下载与预览（哈希复查）、任务详情接口带步骤摘要
 - ✅ P2 校验与修复：`format validate`、ERC、PCB DRC、网表检查；基于基线网表定点修复断线、错接及封装错配，修复后必须基线零差异
 - ✅ P3 增量改版：封装 / 关键网络 / 元件位置 / 铜层数 / 矩形板框约束；R1 改值、新增 C4、板框加宽 5mm 均有真机写入与反例
 - ✅ P4 case-generate：Type-C + TP4056 充电 + NE555 呼吸灯，16 器件 / 14 网络，ERC 0 error、网表检查 0 error，自动产出网表、BOM 与验收表；工程路径可直接接 `/revise` 与 `/repair`

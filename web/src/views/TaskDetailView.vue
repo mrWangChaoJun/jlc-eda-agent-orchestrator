@@ -10,7 +10,6 @@ import {
   getEvidence,
   getTask,
   listArtifacts,
-  listSteps,
   previewArtifact,
   type ArtifactPreview,
   type ArtifactRow,
@@ -61,13 +60,13 @@ async function load(): Promise<void> {
   loading.value = true;
   errorText.value = '';
   try {
-    const [taskRow, stepRows, artifactRows] = await Promise.all([
+    // 详情接口已带步骤摘要（服务端一次查完），这里只再取产物，少一次往返。
+    const [taskRow, artifactRows] = await Promise.all([
       getTask(auth.token, taskId.value),
-      listSteps(auth.token, taskId.value),
       listArtifacts(auth.token, taskId.value),
     ]);
     task.value = taskRow;
-    steps.value = stepRows;
+    steps.value = taskRow.steps ?? [];
     artifacts.value = artifactRows;
   } catch (error) {
     task.value = null;

@@ -23,6 +23,8 @@ const serverRoot = resolve(here, '../..');
 const dist = join(serverRoot, 'dist');
 const BASE = process.env.SMOKE_BASE_URL ?? 'http://127.0.0.1:3001';
 
+const { freePort, waitForServer } = await import(join(here, 'lib/child-server.mjs'));
+
 const envText = await readFile(join(serverRoot, '.env'), 'utf8');
 for (const line of envText.split('\n')) {
   const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
@@ -180,28 +182,20 @@ try {
   const ghost = await http('POST', `/api/tasks/${randomUUID()}/agent`, token, { prompt: PROMPT });
   check('不存在的任务返回 404', ghost.status === 404 && ghost.body?.error?.code === 'TASK_NOT_FOUND', ghost.body?.error);
 
-  // 7) 反例：没有密钥 → 409，且不写任何 model_runs / 产物（清空 key 的临时实例）
+  // 7) 反例：没有密钥 → 409，且不写任何 model_runs / 产物（清空 key 的临时实例，动态端口）
+  const noKeyPort = await freePort();
   const noKeyChild = spawn(process.execPath, ['dist/index.js'], {
     cwd: serverRoot,
-    env: { ...process.env, PORT: '3005', NODE_ENV: 'test', QWEN_API_KEY: '', OPENAI_API_KEY: '', DEEPSEEK_API_KEY: '', MOONSHOT_API_KEY: '', ZHIPU_API_KEY: '' },
+    env: { ...process.env, PORT: String(noKeyPort), NODE_ENV: 'test', QWEN_API_KEY: '', OPENAI_API_KEY: '', DEEPSEEK_API_KEY: '', MOONSHOT_API_KEY: '', ZHIPU_API_KEY: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let noKeyLog = '';
   noKeyChild.stdout.on('data', (chunk) => { noKeyLog += String(chunk); });
   noKeyChild.stderr.on('data', (chunk) => { noKeyLog += String(chunk); });
   try {
-    const deadline = Date.now() + 30000;
-    while (true) {
-      try {
-        if ((await fetch('http://127.0.0.1:3005/api/health')).ok) break;
-      } catch {
-        // 还没起来
-      }
-      if (Date.now() > deadline) throw new Error(`无密钥实例未就绪：${noKeyLog.slice(-300)}`);
-      await new Promise((done) => setTimeout(done, 300));
-    }
+    await waitForServer(noKeyPort, () => noKeyLog);
     const noKeyTask = await createTask({ userId, title: `Agent 无密钥-${stamp}` });
-    const noKeyRes = await fetch(`http://127.0.0.1:3005/api/tasks/${noKeyTask.id}/agent`, {
+    const noKeyRes = await fetch(`http://127.0.0.1:${noKeyPort}/api/tasks/${noKeyTask.id}/agent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ prompt: PROMPT }),

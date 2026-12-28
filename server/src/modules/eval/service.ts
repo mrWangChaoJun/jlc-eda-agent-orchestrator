@@ -39,7 +39,7 @@ export async function buildAcceptanceReport(userId: string, taskId: string): Pro
   lines.push(`# 验收表：${task.title}`);
   lines.push('');
   lines.push(`- 任务 id：\`${task.id}\``);
-  lines.push(`- 任务状态：${task.status}`);
+  lines.push(`- 生成时任务状态：${task.status}`);
   lines.push(`- 生成时间：${new Date().toISOString()}`);
   lines.push(`- 客户端版本：v4.1.140.8cc86230（实测环境）`);
   lines.push('');

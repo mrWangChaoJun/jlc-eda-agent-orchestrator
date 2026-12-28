@@ -262,7 +262,7 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 
 ### 10.6 交付物与回归
 
-- 演示视频 `docs/demo/demo.mp4`：十段真机冒烟、196 项断言（17+14+9+34+17+13+14+19+26+33）的原始输出按真实时间轴回放（434s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`（视频录制于 §10.8 的 `nextAction` 断言之前；`p6-agent.mjs` 现为 41 断言，重跑 `build-video.py` 总数为 204）；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
+- 演示视频 `docs/demo/demo.mp4`：十段真机冒烟、207 项断言（17+17+9+34+17+13+14+19+26+41）的原始输出按真实时间轴回放（441s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
 - 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4；服务端验收表包含 generate/revise/repair 评测、DRC 列与产物哈希
 - 三件套冒烟增加 Gerber ZIP 文件头与非空检查；网表/BOM/Gerber 各有步骤、工具调用和 sha256 证据
 - 真机踩坑：`openDocument` 偶发空 tabId 需有限重试；`pcb_PrimitivePolyline.getAll('', 11)` 会漏板框，必须全量读取后按 layer 11 过滤；多子部件位号相同，位置锁必须带 `primitiveId`
@@ -275,6 +275,9 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 - 前端：产物表新增「预览」（BOM 按服务端给的分隔符渲染成表格，网表/验收表按纯文本渲染）、工具栏「下载验收表」；任务列表新增「新建并运行 Agent」（建任务后带 `?autorun=1` 跳详情并自动开跑）
 - 浏览器实测：BOM 预览表头含 `Designator`、首行含 `BAT-2P`（[ui-artifact-preview.jpg](../../demo/ui-artifact-preview.jpg)）；新建并运行后 5 阶段全 succeeded、判定 PASS（[ui-agent-autorun.jpg](../../demo/ui-agent-autorun.jpg)）；缺字段反例展示「下一步：需求缺少必填电气参数…」+ 4 个字段标签 + `错误码：SPEC_INCOMPLETE · 动作：FILL_SPEC_FIELDS`（[ui-agent-nextaction.jpg](../../demo/ui-agent-nextaction.jpg)）
 - 回归：`npm --prefix server run typecheck`、`npm --prefix server run build`、`npm --prefix web run build` 均通过；`p6-agent.mjs` 41 项断言全 `pass: true`
+- 补计划 T1.5「详情含步骤摘要」：`GET /api/tasks/:id` 现在返回 `steps`，前端详情页少一次往返；`p1-evidence.mjs` 增加 3 项 HTTP 断言（详情带步骤、证据包经 HTTP 可下载、HTTP 证据包与本地构建一致）→ 17 项断言
+- 回归踩坑与修复（真机复现）：本机 3002 端口被另一个服务占用（返回非本项目的 `code:40101` JSON），`p5-provider-stub.mjs` 的子实例 bind 失败、健康检查却打到别人身上，表现为"桩配置下 openai 未配置"的假故障。改为 `smoke/lib/child-server.mjs`：动态取空闲端口 + 健康检查校验 `data.service === 'jlc-eda-agent-server'`；`p6-agent.mjs` 的无密钥实例同样改为动态端口
+- 验收表措辞修正：状态行改为「生成时任务状态」，避免报告在 Agent 收尾前生成时把 `running`/`pending` 写成任务最终状态
 
 仍需外部输入的出口项：①其余 4 家的“每家一条可复现记录”，需配置 `OPENAI_/DEEPSEEK_/MOONSHOT_/ZHIPU_API_KEY` 后重跑 `p5-provider-real.mjs`（qwen 已产出真实记录，链路已验证）；②生成案例的人工 PCB 布局/布线产物，只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过。前者代码已就绪，后者属于既定人工范围。
 
