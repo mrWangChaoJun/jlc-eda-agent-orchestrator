@@ -264,7 +264,7 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 
 ### 10.6 交付物与回归
 
-- 演示视频 `docs/demo/demo.mp4`：十一段真机冒烟、227 项断言（17+17+14+14+34+17+13+14+19+26+42）的原始输出按真实时间轴回放（470s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p2-format.mjs` 覆盖 P2「写坏 .esch2」反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
+- 演示视频 `docs/demo/demo.mp4`：十一段真机冒烟、230 项断言（17+17+14+17+34+17+13+14+19+26+42）的原始输出按真实时间轴回放（448s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p2-format.mjs` 覆盖 P2「写坏 .esch2」反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
 - 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4；服务端验收表包含 generate/revise/repair 评测、DRC 列与产物哈希
 - 三件套冒烟增加 Gerber ZIP 文件头与非空检查；网表/BOM/Gerber 各有步骤、工具调用和 sha256 证据
 - 真机踩坑：`openDocument` 偶发空 tabId 需有限重试；`pcb_PrimitivePolyline.getAll('', 11)` 会漏板框，必须全量读取后按 layer 11 过滤；多子部件位号相同，位置锁必须带 `primitiveId`
@@ -285,7 +285,7 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 
 - `runGeneration` 现在在网表/BOM 之后调用既有 `export_gerber`：生成工程自带一页空白 PCB，因此 Gerber 能真实导出（实测 `gerber.zip` 4.3KB、ZIP 头 `PK`）；导出失败会以 `GENERATE_GERBER_FAILED` 明确失败，不静默跳过
 - 验收表 PCB 列区分三种事实：`已生成`（布局完成）/`Gerber 已导出（布局人工）`/`未生成（人工）`；本轮生成案例落在第二种，不宣称"PCB 已设计"
-- 判据 `node server/scripts/smoke/p4-generate.mjs`（14 项断言）：三件套齐全、Gerber 是合法 ZIP 且非空、sha256 为 64 位、验收表出现「Gerber 已导出（布局人工）」且不存在「已生成」行；`p6-agent.mjs` 同步断言 Agent 链路产物含 Gerber（42 项）
+- 判据 `node server/scripts/smoke/p4-generate.mjs`（17 项断言）：三件套齐全、Gerber 是合法 ZIP 且非空、sha256 为 64 位、验收表出现「Gerber 已导出（布局人工）」且不存在「已生成」行；反例：充电电流 0 经 HTTP 返回 400 `SPEC_INCOMPLETE`、逐项 issue 带 `field`、零产物；`p6-agent.mjs` 同步断言 Agent 链路产物含 Gerber（42 项）
 
 仍需外部输入的出口项：①其余 4 家的“每家一条可复现记录”，需配置 `OPENAI_/DEEPSEEK_/MOONSHOT_/ZHIPU_API_KEY` 后重跑 `p5-provider-real.mjs`（qwen 已产出真实记录，链路已验证）；②生成案例的人工 PCB 布局/布线产物，只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过。前者代码已就绪，后者属于既定人工范围。
 

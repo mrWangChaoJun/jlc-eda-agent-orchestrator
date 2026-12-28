@@ -92,7 +92,7 @@ node server/scripts/smoke/p6-agent.mjs       # Agent 主流程：五阶段 + 真
 node server/scripts/smoke/p1-negative.mjs   # 负例：外键 / 状态机并发 / 异常留痕 / 路径穿越 / 越权
 node server/scripts/smoke/p1-evidence.mjs   # 三件套 + 证据留痕 + sha 篡改检测 + HTTP 证据包一致性（17 断言）
 node server/scripts/smoke/p2-format.mjs     # 格式校验反例：写坏 .esch2 → format.ok=false + problems 非空（14 断言）
-node server/scripts/smoke/p4-generate.mjs   # case-generate + ERC/netcheck + 验收表
+node server/scripts/smoke/p4-generate.mjs   # case-generate + 三件套（含 Gerber）+ 反例：参数越界（17 断言）
 node server/scripts/smoke/p3-revise.mjs     # 改值 + 新增 C4 + 位置/网络约束 + 反例
 node server/scripts/smoke/p2-repair.mjs     # 断线/错接/封装错配修复 + 基线零差异
 node server/scripts/smoke/p3-board.mjs      # 板框 80→85→80mm + 约束 + DRC 不新增问题
@@ -105,7 +105,7 @@ node server/scripts/smoke/p5-provider-real.mjs  # 真实厂商矩阵：需至少
 
 演示视频与演示脚本：
 
-- [demo.mp4](docs/demo/demo.mp4)：十一段真机执行的原始输出回放（470s，1280×720，227 项断言全部 `pass: true`，十一段均 `[exit] 0`、零失败行），`t=` 为每行真实产生的时间。视频由 `python3 docs/demo/build-video.py` 重新执行全部脚本后渲染，不是屏幕录制
+- [demo.mp4](docs/demo/demo.mp4)：十一段真机执行的原始输出回放（448s，1280×720，230 项断言全部 `pass: true`，十一段均 `[exit] 0`、零失败行），`t=` 为每行真实产生的时间。视频由 `python3 docs/demo/build-video.py` 重新执行全部脚本后渲染，不是屏幕录制
 - `bash docs/demo/demo.sh`：一次跑完同样的十一段演示；任何失败都会中断（不跳过、不改写成通过）
 - `python3 docs/demo/build-video.py`：重新执行十一段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
 
@@ -165,7 +165,7 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
 
 ## 六、明确未覆盖（如实声明）
 
-1. **PCB 布局与布线**：按既定决策由人工完成；本仓库可读取/修改矩形板框、跑 DRC 并导出已有 PCB 的 Gerber，但不自动布局布线。
+1. **PCB 布局与布线**：按既定决策由人工完成。生成链路会为新建工程导出**空板 Gerber**（三件套齐全，验收表标注「Gerber 已导出（布局人工）」），本仓库也能读取/修改矩形板框、跑 DRC 并导出已有 PCB 的 Gerber，但不自动布局布线。
 2. **修复范围**：只自动修复基线已有元件的引脚网络差异，以及可凭 LCSC 料号还原的封装错配；元件整体增删、非矩形板框和任意人工拓扑变更不做猜测性修复。
 3. **真实模型跑批记录**：5 家适配器与真实调用矩阵已实现；**qwen（阿里云百炼 DashScope）已产出真实记录**（`qwen-plus`，见验收表）。其余 4 家（openai / deepseek / moonshot / zhipu）本机无密钥，仍如实 `skipped`；配置对应 key 后跑 `node server/scripts/smoke/p5-provider-real.mjs` 即可补齐。
 4. **LangGraph 编排与生产部署**：未接入；当前是确定性服务端 Agent 编排（五阶段 + 状态机 + 逐步留痕）+ 真实模型需求抽取，证据留痕、状态机和产物哈希可复用。

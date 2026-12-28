@@ -20,7 +20,7 @@ for (const line of envText.split('\n')) {
 
 const { eq } = await import(join(serverRoot, 'node_modules/drizzle-orm/index.js'));
 const { db, pool } = await import(join(dist, 'db/client.js'));
-const { users } = await import(join(dist, 'db/schema.js'));
+const { users, artifacts } = await import(join(dist, 'db/schema.js'));
 const { register } = await import(join(dist, 'modules/auth/service.js'));
 const { createTask } = await import(join(dist, 'modules/tasks/service.js'));
 const { runGeneration } = await import(join(dist, 'modules/generate/service.js'));
@@ -75,6 +75,21 @@ try {
   check('验收表含产物哈希', /`[0-9a-f]{8}`/.test(acceptance.markdown), null);
   check('验收表如实标注 Gerber 已导出、布局人工', acceptance.markdown.includes('Gerber 已导出（布局人工）'), null);
   check('验收表未谎称 PCB 已生成', !/\| 已生成 \|/.test(acceptance.markdown), null);
+
+  // 反例（§6 要求每个任务至少一个）：越界/缺字段必须在调用 EDA 前被拒，且不产生任何产物
+  const BASE = process.env.SMOKE_BASE_URL ?? 'http://127.0.0.1:3001';
+  const badTask = await createTask({ userId, title: 'P4 反例-参数越界' });
+  const badRes = await fetch(`${BASE}/api/tasks/${badTask.id}/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+    body: JSON.stringify({ spec: { ...spec, chargeCurrentMa: 0 } }),
+  });
+  const badBody = await badRes.json().catch(() => null);
+  check('充电电流 0 返回 400 SPEC_INCOMPLETE', badRes.status === 400 && badBody?.error?.code === 'SPEC_INCOMPLETE', badBody?.error);
+  const badIssues = badBody?.error?.details?.issues ?? [];
+  check('拒绝理由逐项列出（issue 含 field）', badIssues.length > 0 && badIssues.every((item) => typeof item.field === 'string'), badIssues);
+  const badArts = await db.select().from(artifacts).where(eq(artifacts.taskId, badTask.id));
+  check('反例没有产生任何产物', badArts.length === 0, badArts.map((row) => row.kind));
 
   console.log(
     JSON.stringify(
