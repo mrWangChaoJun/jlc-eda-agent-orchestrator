@@ -93,7 +93,7 @@ node server/scripts/smoke/p6-agent.mjs       # Agent 主流程：五阶段 + 真
 node server/scripts/smoke/p1-negative.mjs   # 负例：外键 / 状态机并发 / 异常留痕 / 路径穿越 / 越权（17 断言）
 node server/scripts/smoke/p1-evidence.mjs   # 三件套 + 证据留痕 + sha 篡改检测 + HTTP 证据包一致性（17 断言）
 node server/scripts/smoke/p2-format.mjs     # 格式校验反例：写坏 .esch2 → format.ok=false + problems 非空（14 断言）
-node server/scripts/smoke/p4-generate.mjs   # case-generate + 三件套（含 Gerber）+ 反例：参数越界（17 断言）
+node server/scripts/smoke/p4-generate.mjs   # case-generate + 三件套（含 Gerber）+ 反例：越界值/缺字段（20 断言）
 node server/scripts/smoke/p3-revise.mjs     # 改值 + 新增 C4 + 位置/网络约束 + 反例（34 断言）
 node server/scripts/smoke/p2-repair.mjs     # 断线/错接/封装错配修复 + 基线零差异（17 断言）
 node server/scripts/smoke/p3-board.mjs      # 板框 80→85→80mm + 约束 + DRC 不新增问题（13 断言）
@@ -106,11 +106,11 @@ node server/scripts/smoke/p5-provider-real.mjs  # 真实厂商矩阵：需至少
 
 演示视频与演示脚本：
 
-- [demo.mp4](docs/demo/demo.mp4)：十二段真机执行的原始输出回放（473s，1280×720，240 项断言全部 `pass: true`，十二段均 `[exit] 0`、零失败行），`t=` 为每行真实产生的时间。视频由 `python3 docs/demo/build-video.py` 重新执行全部脚本后渲染，不是屏幕录制
+- [demo.mp4](docs/demo/demo.mp4)：十二段真机执行的原始输出回放（476s，1280×720，243 项断言全部 `pass: true`，十二段均 `[exit] 0`、零失败行），`t=` 为每行真实产生的时间。视频由 `python3 docs/demo/build-video.py` 重新执行全部脚本后渲染，不是屏幕录制
 - `bash docs/demo/demo.sh`：一次跑完同样的十二段演示；任何失败都会中断（不跳过、不改写成通过）
 - `python3 docs/demo/build-video.py`：重新执行十二段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
 
-负例套件做过**变异测试**（证明它不是"永远通过"）：把 `dist` 里状态机守卫改成恒真后，`p1-negative.mjs` 立刻 `exit=1` 并在 `pending → succeeded 被拒绝` 处失败；`npm --prefix server run build` 恢复后 17/17 通过。迁移基线同理：删掉迁移里的外键或唯一索引，`p0-migrations.mjs` 会在对应断言处失败。
+负例套件做过**变异测试**（证明它不是"永远通过"）：① 把 `dist` 里状态机守卫改成恒真 → `p1-negative.mjs` 立刻 `exit=1`，失败在 `pending → succeeded 被拒绝`；② 把源码里产物路径越界判定改成恒假 → 重新 build 并重启后端后，`p1-negative.mjs` 再次 `exit=1`，失败在 `越界产物路径被拒绝`。两次都用 `npm --prefix server run build` 还原后 17/17 通过。迁移基线同理：删掉迁移里的外键或唯一索引，`p0-migrations.mjs` 会在对应断言处失败。
 
 Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-agent-run.jpg)）：
 

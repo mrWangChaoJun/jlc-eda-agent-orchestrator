@@ -91,6 +91,21 @@ try {
   const badArts = await db.select().from(artifacts).where(eq(artifacts.taskId, badTask.id));
   check('反例没有产生任何产物', badArts.length === 0, badArts.map((row) => row.kind));
 
+  // 反例二（计划 P4「缺输出电压必须中断并列出缺失项」）：整个字段缺失，而不是只传越界值
+  const missingTask = await createTask({ userId, title: 'P4 反例-缺字段' });
+  const { inputVoltage: _omitted, ...withoutInput } = spec;
+  const missingRes = await fetch(`${BASE}/api/tasks/${missingTask.id}/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+    body: JSON.stringify({ spec: withoutInput }),
+  });
+  const missingBody = await missingRes.json().catch(() => null);
+  const missingIssues = missingBody?.error?.details?.issues ?? [];
+  check('缺 inputVoltage 返回 400 SPEC_INCOMPLETE', missingRes.status === 400 && missingBody?.error?.code === 'SPEC_INCOMPLETE', missingBody?.error);
+  check('缺失项明确指出 inputVoltage', missingIssues.some((item) => item.field === 'inputVoltage'), missingIssues);
+  const missingArts = await db.select().from(artifacts).where(eq(artifacts.taskId, missingTask.id));
+  check('缺字段反例同样零产物', missingArts.length === 0, missingArts.map((row) => row.kind));
+
   console.log(
     JSON.stringify(
       {
