@@ -1,6 +1,6 @@
 # 实施计划：从一句话到可制造工程的 EDA 设计 Agent
 
-- 状态：实施中（P0–P5 计划内可执行项已落地；qwen 真实厂商记录已产出，其余 4 家待 API Key）
+- 状态：实施中（P0–P5 计划内可执行项已落地；qwen 真实厂商记录已产出；Agent 主流程与前端业务流程已打通，其余 4 家待 API Key）
 - 日期：2026-12-27
 - 对应设计：[2026-12-27-eda-design-agent-design.md](../specs/2026-12-27-eda-design-agent-design.md)
 - 已确认前置决策：①**沿用现有仓库**（不新建、不迁移）；②`case-generate` 只承诺"锂电池 Type-C + 555 呼吸灯"；③PCB 布局允许人工拖拽后由 Agent 续做
@@ -249,9 +249,20 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 - 真机同时注入 R5.1 断线、R5.2 错接 GND、R1 异封装；修复前确认三类差异，修复后结构化零差异、ERC/netcheck 通过、重复执行幂等
 - 元件整体增删返回 `REPAIR_UNSUPPORTED`，不猜测性重建；成功修复写 `eval_results(case-repair)` 与 `repair_report` 产物
 
+### 10.7 Agent 主流程与前端业务流程（本轮补齐）
+
+- 新增 `POST /api/tasks/:id/agent`：一句话需求 → 五个固定阶段 → 判定 + 验收表；阶段定义由 `GET /api/tasks/agent/stages` 下发，前后端不各写一份
+- 阶段与留痕：`intake`（校验需求 + 选定已配置供应商）→ `spec_extract`（真实大模型，写 `model_runs`）→ `spec_check`（缺字段即停）→ `generate_sch`（原理图 + ERC + 网表/BOM + netcheck）→ `report`（验收表）；每阶段都经 `recordStep` 写入 `task_steps`，失败也写
+- 任务状态机：`pending → running → succeeded/failed`；只有自检真正通过才记 `succeeded`，重复运行的 `INVALID_TRANSITION` 被忽略而不是改写成失败
+- 项目名来源：把任务标题作为唯一附加上下文给模型（"需求里没给项目名就用任务标题"），电气参数仍只允许来自用户需求；缺字段照样如实 400
+- 前端：任务详情页新增「Agent 运行」卡片，轮询 `/steps` 渲染真实阶段进度（不是前端假进度），结束后展示判定、器件/网络、ERC、网表检查、工程路径、产物下载与验收表；原单步操作收纳进「手工微调（可选）」折叠区
+- 判据（`node server/scripts/smoke/p6-agent.mjs`，33 项断言全通过）：阶段顺序与定义一致、五阶段全 succeeded、`qwen-plus` 真实调用、16 器件 / 14 网络、ERC 与 netcheck 通过、`model_runs` 有 token、`eval_results` 有 case-generate PASS、产物含网表/BOM/验收表且 sha256 64 位、验收表含该模型 PASS 行
+- 反例（同脚本内）：空需求 400 停 `intake`；未知供应商 400 `PROVIDER_UNKNOWN` 且无 `model_runs`；需求缺字段 400 停 `spec_extract`/`spec_check` 且零产物；跨用户/不存在任务 404；清空 key 的临时实例返回 409 `PROVIDER_NOT_CONFIGURED` 且无 `model_runs`、零产物
+- 浏览器实测（`docs/demo/ui-agent-run.jpg`）：登录 → 任务详情 → 点「运行 Agent」→ 5 条阶段 succeeded（1ms / 2058ms / 0ms / 40012ms / 18ms）、判定 PASS、16 / 14、总耗时 42102ms、验收表折叠项与产物表格均出现
+
 ### 10.6 交付物与回归
 
-- 演示视频 `docs/demo/demo.mp4`：九段真机冒烟、163 项断言（17+14+9+34+17+13+14+19+26）的原始输出按真实时间轴回放（375s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
+- 演示视频 `docs/demo/demo.mp4`：十段真机冒烟、196 项断言（17+14+9+34+17+13+14+19+26+33）的原始输出按真实时间轴回放（434s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
 - 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4；服务端验收表包含 generate/revise/repair 评测、DRC 列与产物哈希
 - 三件套冒烟增加 Gerber ZIP 文件头与非空检查；网表/BOM/Gerber 各有步骤、工具调用和 sha256 证据
 - 真机踩坑：`openDocument` 偶发空 tabId 需有限重试；`pcb_PrimitivePolyline.getAll('', 11)` 会漏板框，必须全量读取后按 layer 11 过滤；多子部件位号相同，位置锁必须带 `primitiveId`

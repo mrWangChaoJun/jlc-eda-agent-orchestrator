@@ -74,6 +74,8 @@ npm run dev               # http://localhost:5173
 | POST | `/api/tasks/:id/revision/diff` | 改版前后网表结构化差分 |
 | POST | `/api/tasks/:id/revision/verify` | 锁定项校验（冲突返回 409） |
 | POST | `/api/tasks/:id/generate` | 需求 → 原理图生成（case-generate） |
+| POST | `/api/tasks/:id/agent` | **Agent 主流程**：一句话需求 → 抽取 → 校验 → 生成 → 自检 → 验收表，五阶段全部留痕 |
+| GET | `/api/tasks/agent/stages` | Agent 阶段定义（顺序与中文名由服务端给出） |
 | POST | `/api/tasks/:id/spec` | 自然语言需求 → CircuitSpec（真实调用大模型，留痕 model_runs） |
 | POST | `/api/tasks/:id/revise` | 真机改版：定点改值 / 新增元件 / 矩形板框加宽 → 差分 → 约束 → ERC/DRC/netcheck |
 | POST | `/api/tasks/:id/repair` | 基于基线网表修复断线、错接与可凭 LCSC 料号还原的封装错配 |
@@ -81,10 +83,11 @@ npm run dev               # http://localhost:5173
 | GET | `/api/eval/providers` | 模型供应商配置状态（openai / deepseek / moonshot / zhipu / qwen） |
 | POST | `/api/eval/matrix` | 真实模型抽取并核对需求后才跑生成；未配置密钥的供应商记 skipped |
 
-九个可复现冒烟脚本（真机 + 负例，跑完自动清理测试数据）：
+十个可复现冒烟脚本（真机 + 负例，跑完自动清理测试数据）：
 
 ```bash
 npm --prefix server run build
+node server/scripts/smoke/p6-agent.mjs       # Agent 主流程：五阶段 + 真机生成 + 五类反例（33 断言）
 node server/scripts/smoke/p1-negative.mjs   # 负例：外键 / 状态机并发 / 异常留痕 / 路径穿越 / 越权
 node server/scripts/smoke/p1-evidence.mjs   # 三件套 + 证据留痕 + sha 篡改检测
 node server/scripts/smoke/p4-generate.mjs   # case-generate + ERC/netcheck + 验收表
@@ -96,13 +99,26 @@ node server/scripts/smoke/p5-provider-stub.mjs  # 本地桩：真实 HTTP + 矩�
 node server/scripts/smoke/p5-provider-real.mjs  # 真实厂商矩阵：需至少一家 *_API_KEY（缺则如实失败）
 ```
 
-也可以一次跑完九段：`bash docs/demo/demo.sh`（最后一段需要至少一家真实厂商密钥）。
+也可以一次跑完十段：`bash docs/demo/demo.sh`（第 9、10 段需要至少一家真实厂商密钥）。
 
 演示视频与演示脚本：
 
-- [demo.mp4](docs/demo/demo.mp4)：九段真机执行的原始输出回放（375s，1280×720，163 项断言全部 `pass: true`，零失败行），`t=` 为每行真实产生的时间
-- `bash docs/demo/demo.sh`：一次跑完同样的九段演示；任何失败都会中断（不跳过、不改写成通过）
-- `python3 docs/demo/build-video.py`：重新执行九段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
+- [demo.mp4](docs/demo/demo.mp4)：十段真机执行的原始输出回放（433s，1280×720，196 项断言全部 `pass: true`，零失败行），`t=` 为每行真实产生的时间
+- `bash docs/demo/demo.sh`：一次跑完同样的十段演示；任何失败都会中断（不跳过、不改写成通过）
+- `python3 docs/demo/build-video.py`：重新执行十段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
+
+Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-agent-run.jpg)）：
+
+```
+一句话需求 ──► intake ──► spec_extract ──► spec_check ──► generate_sch ──► report
+             选供应商      真实大模型        缺字段即停       原理图+ERC+网表  验收表+证据
+                                                             +BOM+netcheck
+```
+
+- 前端任务详情页「Agent 运行」卡片：输入需求 → 点「运行 Agent」→ 阶段时间线按真实耗时推进 → 结束后显示判定、器件/网络、ERC、网表检查、工程路径、产物（可下载）与验收表
+- 进度不是前端假造的：每个阶段都由服务端 `recordStep` 写入 `task_steps`，前端轮询 `/api/tasks/:id/steps` 渲染；失败会指出卡在哪一阶段并带错误码
+- 任务状态机随之推进：`pending → running → succeeded / failed`；只有自检真正通过才记 `succeeded`
+- 缺字段（如"做个充电板，带灯"）会停在 `spec_check` 且不生成任何产物；无密钥会停在 `intake` 并返回 409
 
 ## 四、当前状态
 
@@ -115,14 +131,17 @@ node server/scripts/smoke/p5-provider-real.mjs  # 真实厂商矩阵：需至少
 - ✅ P4 case-generate：Type-C + TP4056 充电 + NE555 呼吸灯，16 器件 / 14 网络，ERC 0 error、网表检查 0 error，自动产出网表、BOM 与验收表；工程路径可直接接 `/revise` 与 `/repair`
 - ✅ P5 模型接入：5 家 OpenAI 兼容供应商；`/spec` 与矩阵都真实调用模型并写 `model_runs`，矩阵只有在抽取结果与需求一致后才生成，杜绝“贴供应商标签的假通过”
 - ✅ 真实厂商记录（qwen / 阿里云百炼 DashScope）：`qwen-plus` 真实调用 252 prompt + 78 completion tokens、时延 2033ms，矩阵 `PASS`，产物与验收表可核对；其余 4 家因无密钥如实 `skipped`
-- ✅ 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4，展示判定、器件/网络、检查与工程路径
-- ✅ 演示材料：九段真机演示脚本与原始输出回放视频（含 P1 负例段与真实厂商段）
+- ✅ **Agent 主流程（`POST /api/tasks/:id/agent`）**：一句话需求 → 五阶段（intake / spec_extract / spec_check / generate_sch / report）→ 判定与验收表；每阶段写 `task_steps`，任务状态机 `pending → running → succeeded/failed`
+- ✅ 前端「Agent 运行」卡片：实时阶段时间线（轮询真实证据）+ 判定/器件网络/ERC/网表检查/工程路径 + 产物下载 + 验收表；单步操作收纳进「手工微调（可选）」折叠区
+- ✅ 演示材料：十段真机演示脚本与原始输出回放视频（含 P1 负例段、真实厂商段与 Agent 流程段）+ UI 实测截图
 - ⏳ PCB 布局/布线由人工完成；其余 4 家厂商待 API Key；LangGraph 编排与生产部署未接入
 
 ## 五、目标验收表（2026-12-27 实测）
 
 | 案例 | 输入 | 判定依据 | 状态 |
 |---|---|---|---|
+| **Agent 主流程** | 一句话需求（含任务标题作为项目名来源） | 五阶段顺序固定且全 succeeded；`qwen-plus` 真实调用（token/时延入 `model_runs`）；16 器件 / 14 网络；ERC 与网表检查通过；产物含网表/BOM/验收表并带 sha256；任务状态 `succeeded`；UI 实测 PASS | ✅ 通过（33 断言 + 浏览器实测） |
+| Agent 反例 | 空需求 / 未知供应商 / 需求缺字段 / 跨用户 / 无密钥 | 空需求 400 停在 `intake`；未知供应商 400 `PROVIDER_UNKNOWN` 且无 `model_runs`；缺字段 400 停在 `spec_extract`/`spec_check` 且零产物；跨用户与不存在任务 404；无密钥 409 `PROVIDER_NOT_CONFIGURED`、无 `model_runs`、零产物 | ✅ 通过 |
 | P1 负例 | 外键不存在 / 越权状态迁移 / 并发 finish / 未知操作 / 越界路径 / 跨用户 / 非法 id | 外键 23503；`pending→succeeded` 与 `succeeded→running` 均 409；并发仅一次成功；未知操作留 `ok=false` + `EDA_OPERATION_UNKNOWN`；失败步骤 `status=failed`；越界路径 400 `ARTIFACT_PATH_INVALID`；跨用户 404；缺凭证 401 | ✅ 通过（17 断言） |
 | 三件套与证据链 | 官方示例工程导出网表 / BOM / Gerber | 三个步骤与工具调用全部留痕；Gerber 非空且有 ZIP 文件头；下载哈希一致；篡改返回 409，恢复后重新可读 | ✅ 通过 |
 | case-generate | “锂电池 Type-C 充电 + 555 呼吸灯” | 16 器件 / 14 网络；ERC 0 error 0 warning；网表检查 0 error；网表与 BOM 记录 sha256 | ✅ 通过（PCB 布局人工） |
@@ -141,8 +160,8 @@ node server/scripts/smoke/p5-provider-real.mjs  # 真实厂商矩阵：需至少
 1. **PCB 布局与布线**：按既定决策由人工完成；本仓库可读取/修改矩形板框、跑 DRC 并导出已有 PCB 的 Gerber，但不自动布局布线。
 2. **修复范围**：只自动修复基线已有元件的引脚网络差异，以及可凭 LCSC 料号还原的封装错配；元件整体增删、非矩形板框和任意人工拓扑变更不做猜测性修复。
 3. **真实模型跑批记录**：5 家适配器与真实调用矩阵已实现；**qwen（阿里云百炼 DashScope）已产出真实记录**（`qwen-plus`，见验收表）。其余 4 家（openai / deepseek / moonshot / zhipu）本机无密钥，仍如实 `skipped`；配置对应 key 后跑 `node server/scripts/smoke/p5-provider-real.mjs` 即可补齐。
-4. **LangGraph 编排与生产部署**：未接入；当前是确定性服务端编排 + 真实模型需求抽取，证据留痕、状态机和产物哈希可复用。
-5. **演示视频性质**：`docs/demo/demo.mp4` 是九段真机冒烟原始输出按真实时间轴的回放，不是屏幕录制、无旁白；`bash docs/demo/demo.sh` 可现场复现（最后一段需要至少一家真实厂商密钥）。
+4. **LangGraph 编排与生产部署**：未接入；当前是确定性服务端 Agent 编排（五阶段 + 状态机 + 逐步留痕）+ 真实模型需求抽取，证据留痕、状态机和产物哈希可复用。
+5. **演示视频性质**：`docs/demo/demo.mp4` 是十段真机冒烟原始输出按真实时间轴的回放，不是屏幕录制、无旁白；`bash docs/demo/demo.sh` 可现场复现（第 9、10 段需要至少一家真实厂商密钥）。前端 UI 另有实测截图 `docs/demo/ui-agent-run.jpg`。
 
 ## 七、待补齐（阻塞项）
 

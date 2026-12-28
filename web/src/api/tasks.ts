@@ -202,3 +202,40 @@ export async function reviseDesign(
 ): Promise<ReviseSummary> {
   return apiFetch<ReviseSummary>(`/tasks/${taskId}/revise`, { method: 'POST', token, body: payload });
 }
+
+// ------- Agent 主流程：一句话需求 → 抽取 → 校验 → 生成 → 自检 → 验收表 -------
+
+export interface AgentStage {
+  node: string;
+  label: string;
+  status: 'succeeded' | 'failed';
+  durationMs: number;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface AgentRunResult {
+  taskId: string;
+  prompt: string;
+  provider: string;
+  model: string;
+  spec: CircuitSpec;
+  stages: AgentStage[];
+  summary: GenerationSummary;
+  acceptance: { taskId: string; markdown: string; artifact: { relativePath: string; sha256: string } };
+  passed: boolean;
+  durationMs: number;
+}
+
+export async function runAgent(
+  token: string,
+  taskId: string,
+  prompt: string,
+  provider?: string,
+): Promise<AgentRunResult> {
+  return apiFetch<AgentRunResult>(`/tasks/${taskId}/agent`, {
+    method: 'POST',
+    token,
+    body: provider ? { prompt, provider } : { prompt },
+  });
+}

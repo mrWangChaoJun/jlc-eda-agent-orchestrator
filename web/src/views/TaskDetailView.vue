@@ -16,6 +16,7 @@ import {
   type TaskStepRow,
 } from '@/api/tasks';
 import { useAuthStore } from '@/stores/auth';
+import AgentRunner from '@/components/AgentRunner.vue';
 import DesignConsole from '@/components/DesignConsole.vue';
 
 const auth = useAuthStore();
@@ -99,7 +100,13 @@ onMounted(() => void load());
       </el-descriptions>
     </el-card>
 
-    <DesignConsole v-if="task" :task-id="taskId" class="block" @done="load" />
+    <AgentRunner v-if="task" :task-id="taskId" class="block" @done="load" />
+
+    <el-collapse v-if="task" class="block manual">
+      <el-collapse-item title="手工微调（可选）：单步抽取 / 生成 / 改值 / 新增元件" name="manual">
+        <DesignConsole :task-id="taskId" @done="load" />
+      </el-collapse-item>
+    </el-collapse>
 
     <el-card shadow="never" class="block">
       <template #header>执行时间线</template>
@@ -176,6 +183,10 @@ onMounted(() => void load());
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.manual :deep(.el-collapse-item__content) {
+  padding-bottom: 0;
 }
 
 .step {
