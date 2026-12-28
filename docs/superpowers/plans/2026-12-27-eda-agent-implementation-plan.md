@@ -223,6 +223,8 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 `ok: true`，`error: 0`，`warning: 1`（`COMPANION_MISSING`：页面缺 CANVAS 记录），`info: 1`（`REF_UNVERIFIABLE`）。
 反例：写坏一份 `.esch2` 后 `format.ok = false` 且 `problems` 非空。
 
+可复现命令 `node server/scripts/smoke/p2-format.mjs`（14 项断言）：在真实 `.esch2`（2248 记录）上删掉中间一行后，`format.ok=false`、`errorCount=3`（`REF_DANGLING`）、`problems` 有明细；两次校验各登记一份 `check_report` 且 sha256 不同；缺 `sourceFile` 记 `skipped` 而非通过；文件不存在 400 `SOURCE_FILE_NOT_FOUND`；HTTP `/checks` 同样判 false。
+
 ### 10.3 P3 真机改版与约束
 
 - `POST /api/tasks/:id/revise` 支持定点改值、新增带网络映射的元件、唯一矩形板框加宽；写后等待 `sch_Document.waitForAllDocsConsistent`，PCB 写后保存
@@ -262,7 +264,7 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 
 ### 10.6 交付物与回归
 
-- 演示视频 `docs/demo/demo.mp4`：十段真机冒烟、207 项断言（17+17+9+34+17+13+14+19+26+41）的原始输出按真实时间轴回放（441s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
+- 演示视频 `docs/demo/demo.mp4`：十一段真机冒烟、221 项断言（17+17+14+9+34+17+13+14+19+26+41）的原始输出按真实时间轴回放（435s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p2-format.mjs` 覆盖 P2「写坏 .esch2」反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
 - 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4；服务端验收表包含 generate/revise/repair 评测、DRC 列与产物哈希
 - 三件套冒烟增加 Gerber ZIP 文件头与非空检查；网表/BOM/Gerber 各有步骤、工具调用和 sha256 证据
 - 真机踩坑：`openDocument` 偶发空 tabId 需有限重试；`pcb_PrimitivePolyline.getAll('', 11)` 会漏板框，必须全量读取后按 layer 11 过滤；多子部件位号相同，位置锁必须带 `primitiveId`

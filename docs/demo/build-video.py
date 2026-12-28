@@ -31,16 +31,17 @@ LINE_H = 23
 FONT_PATH = "/System/Library/Fonts/Hiragino Sans GB.ttc"
 
 STEPS = [
-    ("[1/10] P1 负例：外键 / 状态机并发 / 异常留痕 / 路径穿越 / 越权", "node server/scripts/smoke/p1-negative.mjs"),
-    ("[2/10] 三件套与证据链：网表 / BOM / Gerber + 哈希篡改检出", "node server/scripts/smoke/p1-evidence.mjs"),
-    ("[3/10] case-generate：一句话需求 → 原理图 → ERC → 网表/BOM → 验收表", "node server/scripts/smoke/p4-generate.mjs"),
-    ("[4/10] case-revise：改值 + 新增去耦电容 + 位置/网络约束", "node server/scripts/smoke/p3-revise.mjs"),
-    ("[5/10] case-repair：断线 + 错接 + 封装错配 → 定点修复 → 基线零差异", "node server/scripts/smoke/p2-repair.mjs"),
-    ("[6/10] 板框改版：80mm → 85mm → 80mm + DRC 不新增问题", "node server/scripts/smoke/p3-board.mjs"),
-    ("[7/10] 模型接入：需求抽取解析/校验 + 漏字段必须如实拒绝", "node server/scripts/smoke/p5-spec.mjs"),
-    ("[8/10] 本地桩矩阵：真实 HTTP 调用 + 需求不一致反例 + 真机生成", "node server/scripts/smoke/p5-provider-stub.mjs"),
-    ("[9/10] 真实厂商矩阵：qwen 真实调用并落库 + 端点不可达反例", "node server/scripts/smoke/p5-provider-real.mjs"),
-    ("[10/10] Agent 主流程：需求 → 抽取 → 校验 → 生成 → 自检 → 验收表", "node server/scripts/smoke/p6-agent.mjs"),
+    ("[1/11] P1 负例：外键 / 状态机并发 / 异常留痕 / 路径穿越 / 越权", "node server/scripts/smoke/p1-negative.mjs"),
+    ("[2/11] 三件套与证据链：网表 / BOM / Gerber + 哈希篡改检出", "node server/scripts/smoke/p1-evidence.mjs"),
+    ("[3/11] 格式校验反例：写坏 .esch2 → format.ok=false 且 problems 非空", "node server/scripts/smoke/p2-format.mjs"),
+    ("[4/11] case-generate：一句话需求 → 原理图 → ERC → 网表/BOM → 验收表", "node server/scripts/smoke/p4-generate.mjs"),
+    ("[5/11] case-revise：改值 + 新增去耦电容 + 位置/网络约束", "node server/scripts/smoke/p3-revise.mjs"),
+    ("[6/11] case-repair：断线 + 错接 + 封装错配 → 定点修复 → 基线零差异", "node server/scripts/smoke/p2-repair.mjs"),
+    ("[7/11] 板框改版：80mm → 85mm → 80mm + DRC 不新增问题", "node server/scripts/smoke/p3-board.mjs"),
+    ("[8/11] 模型接入：需求抽取解析/校验 + 漏字段必须如实拒绝", "node server/scripts/smoke/p5-spec.mjs"),
+    ("[9/11] 本地桩矩阵：真实 HTTP 调用 + 需求不一致反例 + 真机生成", "node server/scripts/smoke/p5-provider-stub.mjs"),
+    ("[10/11] 真实厂商矩阵：qwen 真实调用并落库 + 端点不可达反例", "node server/scripts/smoke/p5-provider-real.mjs"),
+    ("[11/11] Agent 主流程：需求 → 抽取 → 校验 → 生成 → 自检 → 验收表", "node server/scripts/smoke/p6-agent.mjs"),
 ]
 
 HEADER = [
