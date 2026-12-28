@@ -110,6 +110,8 @@ node server/scripts/smoke/p5-provider-real.mjs  # 真实厂商矩阵：需至少
 - `bash docs/demo/demo.sh`：一次跑完同样的十二段演示；任何失败都会中断（不跳过、不改写成通过）
 - `python3 docs/demo/build-video.py`：重新执行十二段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
 
+负例套件做过**变异测试**（证明它不是"永远通过"）：把 `dist` 里状态机守卫改成恒真后，`p1-negative.mjs` 立刻 `exit=1` 并在 `pending → succeeded 被拒绝` 处失败；`npm --prefix server run build` 恢复后 17/17 通过。迁移基线同理：删掉迁移里的外键或唯一索引，`p0-migrations.mjs` 会在对应断言处失败。
+
 Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-agent-run.jpg)）：
 
 ```

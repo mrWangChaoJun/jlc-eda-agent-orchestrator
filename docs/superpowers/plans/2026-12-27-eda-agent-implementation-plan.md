@@ -294,5 +294,12 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 - 为什么不用临时库：实测该账号 `CREATE DATABASE` 返回 `42501 permission denied`；而 drizzle 的 `__drizzle_migrations` 台账是库级全局的，直接换 schema 跑 migrate 会被误判"已应用"，故采用"迁移器跑真库（幂等）+ SQL 重放临时 schema（验内容）"两段式
 - 该脚本已并入 `demo.sh` 作为第 1 段
 
+### 10.11 负例套件的变异测试（本轮，回应 T1.9 反例检查）
+
+- 做法：直接改编译产物（不改源码、不提交）把 `TASK_TRANSITIONS` 守卫改成恒真，然后跑 `node server/scripts/smoke/p1-negative.mjs`
+- 实测：脚本 `exit=1`，首个失败断言为 `FAIL: pending → succeeded 被拒绝 :: null`（说明它确实在查状态机，而不是默认通过）
+- 恢复：`npm --prefix server run build` 重新编译后复跑，17/17 `pass: true`、`exit=0`，工作区干净（`git status` 无改动）
+- 未做的部分：路径穿越断言的实现走 HTTP（服务端进程已加载旧代码），只改 `dist` 无法影响它；如需覆盖须"改源码 → 重启 → 复跑"，本轮不做，如实记录
+
 仍需外部输入的出口项：①其余 4 家的“每家一条可复现记录”，需配置 `OPENAI_/DEEPSEEK_/MOONSHOT_/ZHIPU_API_KEY` 后重跑 `p5-provider-real.mjs`（qwen 已产出真实记录，链路已验证）；②生成案例的人工 PCB 布局/布线产物，只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过。前者代码已就绪，后者属于既定人工范围。
 
