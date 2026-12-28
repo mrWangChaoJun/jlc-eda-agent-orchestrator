@@ -120,8 +120,8 @@
 
 ### T1.9 P1 负例回归
 
-- 脚本：`scripts/smoke/p1-negative.mjs`（17 项断言，退出码 0 才算通过）
-- 覆盖：`artifacts.task_id` 外键 23503；`pending→succeeded` 与 `succeeded→running` 均 409；并发 `finish` 只有一次成功；未知操作留 `ok=false` + `EDA_OPERATION_UNKNOWN`；EDA 失败步骤必须 `status=failed`；`relativePath=../../etc/passwd` 返回 400 `ARTIFACT_PATH_INVALID`；非法 artifactId 400；跨用户任务 404；不存在任务 404；非法 taskId 400；缺凭证 401
+- 脚本：`scripts/smoke/p1-negative.mjs`（19 项断言，退出码 0 才算通过）
+- 覆盖：`artifacts.task_id` 外键 23503；`pending→succeeded` 与 `succeeded→running` 均 409；并发 `finish` 只有一次成功；未知操作留 `ok=false` + `EDA_OPERATION_UNKNOWN`；EDA 失败步骤必须 `status=failed`；`relativePath=../../etc/passwd` 返回 400 `ARTIFACT_PATH_INVALID`；非法 artifactId 400；跨用户任务 404；不存在任务 404；非法 taskId 400；缺凭证 401；分页 `limit=0` 400；跨用户调用写接口（`/spec`）404 `TASK_NOT_FOUND`
 - 判据：每项断言逐条输出 `pass: true`，脚本最终打印 `[smoke] P1 负例 OK`
 - 反例测试：把任一 409 改成 200 或把路径校验去掉，脚本必须立即失败（退出码非 0）
 
@@ -264,7 +264,7 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 
 ### 10.6 交付物与回归
 
-- 演示视频 `docs/demo/demo.mp4`：十二段真机冒烟、243 项断言（10+17+17+14+20+34+17+13+14+19+26+42）的原始输出按真实时间轴回放（476s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p2-format.mjs` 覆盖 P2「写坏 .esch2」反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
+- 演示视频 `docs/demo/demo.mp4`：十二段真机冒烟、245 项断言（10+19+17+14+20+34+17+13+14+19+26+42）的原始输出按真实时间轴回放（467s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p2-format.mjs` 覆盖 P2「写坏 .esch2」反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
 - 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4；服务端验收表包含 generate/revise/repair 评测、DRC 列与产物哈希
 - 三件套冒烟增加 Gerber ZIP 文件头与非空检查；网表/BOM/Gerber 各有步骤、工具调用和 sha256 证据
 - 真机踩坑：`openDocument` 偶发空 tabId 需有限重试；`pcb_PrimitivePolyline.getAll('', 11)` 会漏板框，必须全量读取后按 layer 11 过滤；多子部件位号相同，位置锁必须带 `primitiveId`
@@ -298,8 +298,8 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 
 - 做法：直接改编译产物（不改源码、不提交）把 `TASK_TRANSITIONS` 守卫改成恒真，然后跑 `node server/scripts/smoke/p1-negative.mjs`
 - 实测：脚本 `exit=1`，首个失败断言为 `FAIL: pending → succeeded 被拒绝 :: null`（说明它确实在查状态机，而不是默认通过）
-- 恢复：`npm --prefix server run build` 重新编译后复跑，17/17 `pass: true`、`exit=0`，工作区干净（`git status` 无改动）
-- 变异二（本轮补做，覆盖走 HTTP 的路径穿越断言）：把源码 `artifacts/service.ts` 的越界判定改成恒假 → `npm run build` → 重启后端 → `p1-negative.mjs` `exit=1`，失败断言 `越界产物路径被拒绝 :: {"code":"ARTIFACT_FILE_MISSING",...}`；`git checkout` 还原源码、重新 build 并重启后 17/17 `pass: true`、`exit=0`
+- 恢复：`npm --prefix server run build` 重新编译后复跑，19/19 `pass: true`、`exit=0`，工作区干净（`git status` 无改动）
+- 变异二（本轮补做，覆盖走 HTTP 的路径穿越断言）：把源码 `artifacts/service.ts` 的越界判定改成恒假 → `npm run build` → 重启后端 → `p1-negative.mjs` `exit=1`，失败断言 `越界产物路径被拒绝 :: {"code":"ARTIFACT_FILE_MISSING",...}`；`git checkout` 还原源码、重新 build 并重启后 19/19 `pass: true`、`exit=0`
 - 结论：状态机与路径校验两处都被套件真实捕获，不是"永远通过"
 
 仍需外部输入的出口项：①其余 4 家的“每家一条可复现记录”，需配置 `OPENAI_/DEEPSEEK_/MOONSHOT_/ZHIPU_API_KEY` 后重跑 `p5-provider-real.mjs`（qwen 已产出真实记录，链路已验证）；②生成案例的人工 PCB 布局/布线产物，只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过。前者代码已就绪，后者属于既定人工范围。

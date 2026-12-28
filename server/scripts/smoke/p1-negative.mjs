@@ -41,13 +41,14 @@ const check = (label, condition, detail) => {
   if (!condition) throw new Error(`FAIL: ${label} :: ${JSON.stringify(detail)}`);
 };
 
-const http = async (method, path, token) => {
+const http = async (method, path, token, body) => {
   const res = await fetch(BASE + path, {
     method,
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  const body = await res.json().catch(() => null);
-  return { status: res.status, body };
+  const payload = await res.json().catch(() => null);
+  return { status: res.status, body: payload };
 };
 
 const stamp = Date.now();
@@ -163,6 +164,12 @@ try {
 
   const noAuth = await http('GET', `/api/tasks/${raceTask.id}/evidence`);
   check('缺少凭证返回 401', noAuth.status === 401, noAuth.body?.error);
+
+  // 分页参数（计划 T1.5「列表分页」）与写接口越权：两者都必须在读/写前被拦下
+  const badLimit = await http('GET', '/api/tasks?limit=0', token);
+  check('分页 limit 越界返回 400', badLimit.status === 400 && badLimit.body?.error?.code === 'INVALID_BODY', badLimit.body?.error);
+  const crossWrite = await http('POST', `/api/tasks/${raceTask.id}/spec`, otherToken, { prompt: '越权写入测试' });
+  check('跨用户调用写接口返回 404', crossWrite.status === 404 && crossWrite.body?.error?.code === 'TASK_NOT_FOUND', crossWrite.body?.error);
 
   console.log(JSON.stringify({ ok: true, passed: results.length, results }, null, 2));
   console.log('[smoke] P1 负例 OK');
