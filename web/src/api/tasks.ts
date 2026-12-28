@@ -1,4 +1,4 @@
-import { apiFetch } from '@/api/client';
+import { ApiError, apiFetch } from '@/api/client';
 
 export interface TaskRow {
   id: string;
@@ -66,6 +66,20 @@ export async function listSteps(token: string, taskId: string): Promise<TaskStep
 export async function listArtifacts(token: string, taskId: string): Promise<ArtifactRow[]> {
   const data = await apiFetch<{ items: ArtifactRow[] }>(`/tasks/${taskId}/artifacts`, { token });
   return data.items;
+}
+
+export interface ArtifactPreview {
+  artifact: ArtifactRow;
+  content: string;
+  truncated: boolean;
+  totalLines: number;
+  /** 非空表示可按表格渲染（BOM 是制表符分隔），null 表示纯文本。 */
+  delimiter: string | null;
+}
+
+// 预览同样带 Bearer，服务端会先验哈希再返回文本；二进制产物会被 415 拒绝。
+export async function previewArtifact(token: string, taskId: string, artifactId: string): Promise<ArtifactPreview> {
+  return apiFetch<ArtifactPreview>(`/tasks/${taskId}/artifacts/${artifactId}/preview`, { token });
 }
 
 export async function getEvidence(token: string, taskId: string): Promise<EvidenceBundle> {
@@ -238,4 +252,29 @@ export async function runAgent(
     token,
     body: provider ? { prompt, provider } : { prompt },
   });
+}
+
+/** Agent 失败时服务端给出的下一步动作（action 是机器码，hint 是中文指引）。 */
+export interface AgentNextAction {
+  action: string;
+  hint: string;
+  fields?: string[];
+}
+
+export interface AgentFailureDetail {
+  code: string;
+  message: string;
+  nextAction: AgentNextAction;
+}
+
+/**
+ * 从 ApiError.details 里取出结构化失败信息。
+ * 不是 Agent 的结构化错误（例如网络错误）就返回 null，调用方退回只显示 message。
+ */
+export function agentFailureOf(error: unknown): AgentFailureDetail | null {
+  if (!(error instanceof ApiError)) return null;
+  const details = error.details as { nextAction?: AgentNextAction } | undefined;
+  const nextAction = details?.nextAction;
+  if (!nextAction || typeof nextAction.action !== 'string' || typeof nextAction.hint !== 'string') return null;
+  return { code: error.code, message: error.message, nextAction };
 }

@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { asyncHandler } from '../../lib/async-handler.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error-handler.js';
-import { listTaskArtifactRows, resolveArtifactFile, sha256OfFile } from './service.js';
+import { listTaskArtifactRows, readArtifactPreview, resolveArtifactFile, sha256OfFile } from './service.js';
 
 export const artifactsRouter = Router();
 
@@ -21,6 +21,24 @@ artifactsRouter.get(
     const userId = currentUserId(req);
     const rows = await listTaskArtifactRows(userId, req.params.id ?? '');
     res.json({ ok: true, data: { items: rows } });
+  }),
+);
+
+artifactsRouter.get(
+  '/:id/artifacts/:artifactId/preview',
+  asyncHandler(async (req, res) => {
+    const userId = currentUserId(req);
+    const preview = await readArtifactPreview(userId, req.params.id ?? '', req.params.artifactId ?? '');
+    res.json({
+      ok: true,
+      data: {
+        artifact: preview.row,
+        content: preview.content,
+        truncated: preview.truncated,
+        totalLines: preview.totalLines,
+        delimiter: preview.delimiter,
+      },
+    });
   }),
 );
 

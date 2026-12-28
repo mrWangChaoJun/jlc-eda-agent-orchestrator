@@ -34,6 +34,7 @@ const { db, pool } = await import(join(dist, 'db/client.js'));
 const { users, taskSteps, modelRuns, artifacts, evalResults, testCases } = await import(join(dist, 'db/schema.js'));
 const { register } = await import(join(dist, 'modules/auth/service.js'));
 const { createTask, getTask } = await import(join(dist, 'modules/tasks/service.js'));
+const { nextActionFor } = await import(join(dist, 'modules/agent/service.js'));
 
 const results = [];
 const check = (label, condition, detail) => {
@@ -65,6 +66,31 @@ try {
   const stageDef = await http('GET', '/api/tasks/agent/stages', token);
   const stageNodes = (stageDef.body?.data?.items ?? []).map((item) => item.node);
   check('阶段定义接口返回 5 个固定阶段', stageDef.status === 200 && JSON.stringify(stageNodes) === JSON.stringify(EXPECTED_STAGES), stageNodes);
+
+  // 1b) 失败归因是纯函数：每个错误码都要给出非空、可执行的 nextAction（不靠前端编文案）
+  const actionCases = [
+    ['INVALID_BODY', 'FILL_PROMPT'],
+    ['PROVIDER_NOT_CONFIGURED', 'CONFIGURE_PROVIDER'],
+    ['PROVIDER_UNKNOWN', 'PICK_PROVIDER'],
+    ['PROVIDER_ERROR', 'RETRY_PROVIDER'],
+    ['SPEC_INCOMPLETE', 'FILL_SPEC_FIELDS'],
+    ['SPEC_UNPARSEABLE', 'REWRITE_PROMPT'],
+    ['EDA_CLIENT_NOT_LOGGED_IN', 'LOGIN_EDA'],
+    ['GENERATE_BAD_RESPONSE', 'RETRY_GENERATE'],
+    ['TASK_NOT_FOUND', 'OPEN_TASK'],
+    ['SOMETHING_ELSE', 'INSPECT_STAGE'],
+  ];
+  const badAction = actionCases.find(([code, expected]) => {
+    const action = nextActionFor(code);
+    return action.action !== expected || typeof action.hint !== 'string' || action.hint.trim().length === 0;
+  });
+  check('每类错误码都映射到非空 nextAction', badAction === undefined, badAction);
+  const specAction = nextActionFor('SPEC_INCOMPLETE', [{ field: 'chargeCurrentMa', reason: '缺少充电电流' }]);
+  check(
+    '缺字段的 nextAction 带出缺失字段名',
+    JSON.stringify(specAction.fields) === JSON.stringify(['chargeCurrentMa']),
+    specAction,
+  );
 
   // 2) 正常路径：真实模型 + 真机生成
   const task = await createTask({ userId, title: `Agent 冒烟-${stamp}` });
@@ -113,6 +139,7 @@ try {
   const blank = await http('POST', `/api/tasks/${blankTask.id}/agent`, token, { prompt: '   ' });
   check('空需求返回 400 INVALID_BODY', blank.status === 400 && blank.body?.error?.code === 'INVALID_BODY', blank.body?.error);
   check('空需求在 intake 阶段失败', (blank.body?.error?.details?.stages ?? []).some((stage) => stage.node === 'intake' && stage.status === 'failed'), blank.body?.error?.details?.stages);
+  check('空需求给出 nextAction=FILL_PROMPT', blank.body?.error?.details?.nextAction?.action === 'FILL_PROMPT', blank.body?.error?.details?.nextAction);
   const blankTaskRow = await getTask(userId, blankTask.id);
   check('空需求任务被置为 failed', blankTaskRow.status === 'failed', blankTaskRow.status);
 
@@ -120,6 +147,7 @@ try {
   const badProviderTask = await createTask({ userId, title: `Agent 未知供应商-${stamp}` });
   const badProvider = await http('POST', `/api/tasks/${badProviderTask.id}/agent`, token, { prompt: PROMPT, provider: 'not-a-provider' });
   check('未知供应商返回 400 PROVIDER_UNKNOWN', badProvider.status === 400 && badProvider.body?.error?.code === 'PROVIDER_UNKNOWN', badProvider.body?.error);
+  check('未知供应商给出 nextAction=PICK_PROVIDER', badProvider.body?.error?.details?.nextAction?.action === 'PICK_PROVIDER', badProvider.body?.error?.details?.nextAction);
   const badProviderRuns = await db.select().from(modelRuns).where(eq(modelRuns.taskId, badProviderTask.id));
   check('未知供应商不产生 model_runs', badProviderRuns.length === 0, badProviderRuns.length);
 
@@ -130,6 +158,17 @@ try {
   check('需求缺字段返回 400', missing.status === 400 && ['SPEC_INCOMPLETE', 'SPEC_UNPARSEABLE'].includes(missingCode), missing.body?.error);
   const missingStages = missing.body?.error?.details?.stages ?? [];
   check('缺字段停在抽取或校验阶段', missingStages.some((stage) => ['spec_extract', 'spec_check'].includes(stage.node) && stage.status === 'failed'), missingStages);
+  const missingAction = missing.body?.error?.details?.nextAction;
+  check(
+    '缺字段给出可执行 nextAction',
+    ['FILL_SPEC_FIELDS', 'REWRITE_PROMPT'].includes(missingAction?.action) && String(missingAction?.hint ?? '').length > 0,
+    missingAction,
+  );
+  check(
+    'SPEC_INCOMPLETE 时 nextAction 列出缺失字段',
+    missingCode !== 'SPEC_INCOMPLETE' || (Array.isArray(missingAction?.fields) && missingAction.fields.length > 0),
+    { code: missingCode, nextAction: missingAction },
+  );
   check('缺字段不会进入原理图生成', !missingStages.some((stage) => stage.node === 'generate_sch'), missingStages);
   const missingArts = await db.select().from(artifacts).where(eq(artifacts.taskId, missingTask.id));
   check('缺字段没有产生任何产物', missingArts.length === 0, missingArts.map((row) => row.kind));
@@ -137,6 +176,7 @@ try {
   // 6) 反例：跨用户 404；不存在的任务 404
   const cross = await http('POST', `/api/tasks/${task.id}/agent`, other.token, { prompt: PROMPT });
   check('跨用户运行 Agent 返回 404', cross.status === 404, cross.body?.error);
+  check('跨用户失败给出 nextAction=OPEN_TASK', cross.body?.error?.details?.nextAction?.action === 'OPEN_TASK', cross.body?.error?.details?.nextAction);
   const ghost = await http('POST', `/api/tasks/${randomUUID()}/agent`, token, { prompt: PROMPT });
   check('不存在的任务返回 404', ghost.status === 404 && ghost.body?.error?.code === 'TASK_NOT_FOUND', ghost.body?.error);
 
@@ -169,6 +209,11 @@ try {
     const noKeyViaChild = { status: noKeyRes.status, body: await noKeyRes.json().catch(() => null) };
     check('无密钥时 Agent 返回 409 PROVIDER_NOT_CONFIGURED', noKeyViaChild.status === 409 && noKeyViaChild.body?.error?.code === 'PROVIDER_NOT_CONFIGURED', noKeyViaChild.body?.error);
     check('无密钥在 intake 阶段失败', (noKeyViaChild.body?.error?.details?.stages ?? []).some((stage) => stage.node === 'intake' && stage.status === 'failed'), noKeyViaChild.body?.error?.details?.stages);
+    check(
+      '无密钥给出 nextAction=CONFIGURE_PROVIDER',
+      noKeyViaChild.body?.error?.details?.nextAction?.action === 'CONFIGURE_PROVIDER',
+      noKeyViaChild.body?.error?.details?.nextAction,
+    );
     const noKeyRuns = await db.select().from(modelRuns).where(eq(modelRuns.taskId, noKeyTask.id));
     check('无密钥不产生 model_runs', noKeyRuns.length === 0, noKeyRuns.length);
     const noKeyArts = await db.select().from(artifacts).where(eq(artifacts.taskId, noKeyTask.id));

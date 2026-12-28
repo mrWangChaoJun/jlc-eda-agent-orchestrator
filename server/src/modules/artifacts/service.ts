@@ -103,3 +103,71 @@ export async function sha256OfFile(absolutePath: string): Promise<string> {
   const buffer = await readFile(absolutePath);
   return createHash('sha256').update(buffer).digest('hex');
 }
+
+const PREVIEW_MAX_CHARS = 8000;
+// 只预览文本；二进制产物（gerber/zip 等）直接拒绝，避免把乱码当前端内容。
+const PREVIEWABLE_MIME = /^(text\/|application\/(json|xml))/i;
+
+/**
+ * 按 BOM 解码文本。
+ * 事实依据：EDA 导出的 bom.csv 是 UTF-16LE 带 BOM（实测），直接按 utf8 读会全是乱码，
+ * 因此必须先看 BOM 再决定解码方式，而不是一律 utf8。
+ */
+function decodeText(buffer: Buffer): string {
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    return buffer.subarray(2).toString('utf16le');
+  }
+  if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    const swapped = Buffer.from(buffer.subarray(2));
+    swapped.swap16();
+    return swapped.toString('utf16le');
+  }
+  return buffer.toString('utf8').replace(/^\uFEFF/, '');
+}
+
+/** 表格式文本的分隔符：制表符优先，否则逗号；都不是就按纯文本返回 null。 */
+function delimiterOf(firstLine: string): string | null {
+  if (firstLine.includes('\t')) return '\t';
+  if (firstLine.split(',').length > 3) return ',';
+  return null;
+}
+
+export interface ArtifactPreview {
+  readonly row: ArtifactRow;
+  readonly content: string;
+  readonly truncated: boolean;
+  readonly totalLines: number;
+  /** 非空表示前端可以按表格渲染；null 表示纯文本。 */
+  readonly delimiter: string | null;
+}
+
+/**
+ * 读产物文本做预览。
+ * 纪律：和下载一样先验归属、再验哈希，文件被外部改动就拒绝预览，不展示"看起来正常"的旧内容。
+ */
+export async function readArtifactPreview(
+  userId: string,
+  taskId: string,
+  artifactId: string,
+): Promise<ArtifactPreview> {
+  const resolved = await resolveArtifactFile(userId, taskId, artifactId);
+  const actual = await sha256OfFile(resolved.absolutePath);
+  if (actual !== resolved.sha256) {
+    throw new AppError(409, `产物文件哈希与登记不一致：${resolved.row.fileName}`, 'ARTIFACT_HASH_MISMATCH');
+  }
+  if (!PREVIEWABLE_MIME.test(resolved.row.mimeType)) {
+    throw new AppError(415, `该产物不是文本，无法预览（${resolved.row.mimeType}）：${resolved.row.fileName}`, 'ARTIFACT_NOT_PREVIEWABLE');
+  }
+
+  const { readFile } = await import('node:fs/promises');
+  const text = decodeText(await readFile(resolved.absolutePath));
+  const truncated = text.length > PREVIEW_MAX_CHARS;
+  const content = truncated ? text.slice(0, PREVIEW_MAX_CHARS) : text;
+  return {
+    row: resolved.row,
+    content,
+    truncated,
+    totalLines: text.split('\n').length,
+    delimiter: delimiterOf(content.split('\n', 1)[0] ?? ''),
+  };
+}

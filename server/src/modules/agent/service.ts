@@ -8,6 +8,7 @@ import type { CircuitSpec, SpecIssue } from '../generate/types.js';
 import { extractSpec } from '../providers/extract.js';
 import { getProvider, listProviders } from '../providers/openai.js';
 import { getTask, transitionTask } from '../tasks/service.js';
+import type { TaskRow } from '../tasks/types.js';
 
 /** Agent 固定的阶段顺序；前端按这个顺序渲染流程，不靠猜。 */
 export const AGENT_STAGES = [
@@ -40,11 +41,22 @@ export interface AgentRunResult {
   readonly durationMs: number;
 }
 
+/** 失败时的下一步动作：错误码本身对用户没有意义，必须给出"该改什么"。 */
+export interface AgentNextAction {
+  /** 机器可读的动作标识，前端按它决定引导方式（不用解析中文）。 */
+  readonly action: string;
+  /** 给用户看的一句话指引。 */
+  readonly hint: string;
+  /** 仅 SPEC_INCOMPLETE 有值：缺哪几个字段。 */
+  readonly fields?: readonly string[];
+}
+
 /** 失败也带阶段信息：前端必须能指出"卡在哪一步"，而不是只看到一句 500。 */
 export interface AgentRunFailure {
   readonly status: number;
   readonly code: string;
   readonly message: string;
+  readonly nextAction: AgentNextAction;
   readonly details: Record<string, unknown>;
   readonly stages: readonly AgentStage[];
 }
@@ -62,6 +74,67 @@ export interface AgentRunInput {
 
 function labelOf(node: string): string {
   return AGENT_STAGES.find((stage) => stage.node === node)?.label ?? node;
+}
+
+/**
+ * 错误码 → 下一步动作。纯函数，便于用反例固定住映射，避免前后端各自编文案。
+ * 缺字段时把 issues 里的字段名原样带出去，前端可以提示"补哪几项"。
+ */
+export function nextActionFor(code: string, issues: readonly SpecIssue[] = []): AgentNextAction {
+  switch (code) {
+    case 'INVALID_BODY':
+      return {
+        action: 'FILL_PROMPT',
+        hint: '在需求框填写 1-2000 字的电路需求，至少写清输入电压、电池标称电压与充电电流。',
+      };
+    case 'PROVIDER_NOT_CONFIGURED':
+      return {
+        action: 'CONFIGURE_PROVIDER',
+        hint: '在 server/.env 配置 QWEN_API_KEY（阿里云百炼）后重启后端；未配置前不要重试。',
+      };
+    case 'PROVIDER_UNKNOWN':
+      return {
+        action: 'PICK_PROVIDER',
+        hint: '重新选择下拉里已配置的供应商；可用清单见 GET /api/eval/providers。',
+      };
+    case 'PROVIDER_ERROR':
+    case 'PROVIDER_EMPTY':
+      return {
+        action: 'RETRY_PROVIDER',
+        hint: '模型供应商调用失败，先重试一次；仍失败就换一个供应商或检查额度与网络。',
+      };
+    case 'SPEC_INCOMPLETE':
+      return {
+        action: 'FILL_SPEC_FIELDS',
+        hint: '需求缺少必填电气参数，补齐后再运行；服务端不会替模型猜这些值。',
+        fields: issues.map((item) => item.field),
+      };
+    case 'SPEC_UNPARSEABLE':
+      return {
+        action: 'REWRITE_PROMPT',
+        hint: '模型没能给出可解析的规格，用一句完整规格重写需求后重试。',
+      };
+    case 'EDA_CLIENT_NOT_LOGGED_IN':
+      return {
+        action: 'LOGIN_EDA',
+        hint: '在 EDA 客户端完成登录（器件库不可用会卡在生成阶段），然后重新运行 Agent。',
+      };
+    case 'GENERATE_BAD_RESPONSE':
+      return {
+        action: 'RETRY_GENERATE',
+        hint: '生成脚本没有返回器件清单，确认客户端工程未被手动关闭后重试。',
+      };
+    case 'TASK_NOT_FOUND':
+      return {
+        action: 'OPEN_TASK',
+        hint: '当前账号看不到该任务，回到任务列表选择自己的任务再运行。',
+      };
+    default:
+      return {
+        action: 'INSPECT_STAGE',
+        hint: '看下方阶段里第一个失败项的错误信息，按提示处理后重试。',
+      };
+  }
 }
 
 /**
@@ -95,15 +168,27 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunOutcome> {
     }
   };
 
-  // 先校验归属：跨用户直接 404，不做任何写入。
-  const task = await getTask(input.userId, input.taskId);
+  // 缺字段时要把字段名带给前端，因此在阶段外留一份引用。
+  let specIssues: readonly SpecIssue[] = [];
 
   const fail = (error: unknown): AgentRunOutcome => {
     const status = error instanceof AppError ? error.status : 500;
     const code = errorCodeOf(error);
     const message = error instanceof Error ? error.message : String(error);
-    return { ok: false, failure: { status, code, message, details: { stages }, stages } };
+    return {
+      ok: false,
+      failure: { status, code, message, nextAction: nextActionFor(code, specIssues), details: { stages }, stages },
+    };
   };
+
+  // 先校验归属：跨用户直接 404，不做任何写入。
+  // 失败也必须走 fail()，否则前端拿不到 nextAction（这条链路不抛给全局 errorHandler）。
+  let task: TaskRow;
+  try {
+    task = await getTask(input.userId, input.taskId);
+  } catch (error) {
+    return fail(error);
+  }
 
   const moveTo = async (next: 'running' | 'succeeded' | 'failed'): Promise<void> => {
     try {
@@ -158,6 +243,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunOutcome> {
       };
     });
     modelName = extracted.model;
+    specIssues = extracted.issues;
 
     spec = await stage('spec_check', { issueCount: extracted.issues.length }, async () => {
       if (!extracted.spec) {

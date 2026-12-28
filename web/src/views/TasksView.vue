@@ -37,7 +37,7 @@ async function load(): Promise<void> {
   }
 }
 
-async function submit(): Promise<void> {
+async function submit(autorun = false): Promise<void> {
   const title = newTitle.value.trim();
   if (!title) {
     ElMessage.warning('请填写任务标题');
@@ -48,7 +48,12 @@ async function submit(): Promise<void> {
     const task = await createTask(auth.token, title);
     newTitle.value = '';
     await load();
-    void router.push({ name: 'task-detail', params: { id: task.id } });
+    // 带 autorun 时详情页会直接开跑 Agent，省掉"再点一次运行"。
+    void router.push({
+      name: 'task-detail',
+      params: { id: task.id },
+      query: autorun ? { autorun: '1' } : {},
+    });
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : String(error));
   } finally {
@@ -72,7 +77,8 @@ onMounted(() => void load());
       </div>
       <div class="right">
         <el-input v-model="newTitle" placeholder="新任务标题，例如：555 呼吸灯板" style="width: 280px" />
-        <el-button type="primary" :loading="creating" @click="submit">新建任务</el-button>
+        <el-button type="primary" :loading="creating" @click="submit()">新建任务</el-button>
+        <el-button :loading="creating" @click="submit(true)">新建并运行 Agent</el-button>
         <el-button :loading="loading" @click="load">刷新</el-button>
       </div>
     </div>

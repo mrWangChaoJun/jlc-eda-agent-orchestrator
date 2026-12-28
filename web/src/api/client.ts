@@ -6,6 +6,7 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly status: number,
+    public readonly details?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -15,7 +16,7 @@ export class ApiError extends Error {
 interface ApiEnvelope<T> {
   ok: boolean;
   data?: T;
-  error?: { code: string; message: string };
+  error?: { code: string; message: string; details?: unknown };
 }
 
 export interface RequestOptions {
@@ -40,6 +41,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
       payload?.error?.code ?? 'HTTP_ERROR',
       payload?.error?.message ?? `请求失败（HTTP ${response.status}）`,
       response.status,
+      payload?.error?.details,
     );
   }
   return payload.data as T;

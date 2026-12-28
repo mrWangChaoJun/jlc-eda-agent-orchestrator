@@ -256,16 +256,25 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 - 任务状态机：`pending → running → succeeded/failed`；只有自检真正通过才记 `succeeded`，重复运行的 `INVALID_TRANSITION` 被忽略而不是改写成失败
 - 项目名来源：把任务标题作为唯一附加上下文给模型（"需求里没给项目名就用任务标题"），电气参数仍只允许来自用户需求；缺字段照样如实 400
 - 前端：任务详情页新增「Agent 运行」卡片，轮询 `/steps` 渲染真实阶段进度（不是前端假进度），结束后展示判定、器件/网络、ERC、网表检查、工程路径、产物下载与验收表；原单步操作收纳进「手工微调（可选）」折叠区
-- 判据（`node server/scripts/smoke/p6-agent.mjs`，33 项断言全通过）：阶段顺序与定义一致、五阶段全 succeeded、`qwen-plus` 真实调用、16 器件 / 14 网络、ERC 与 netcheck 通过、`model_runs` 有 token、`eval_results` 有 case-generate PASS、产物含网表/BOM/验收表且 sha256 64 位、验收表含该模型 PASS 行
+- 判据（`node server/scripts/smoke/p6-agent.mjs`，41 项断言全通过）：阶段顺序与定义一致、五阶段全 succeeded、`qwen-plus` 真实调用、16 器件 / 14 网络、ERC 与 netcheck 通过、`model_runs` 有 token、`eval_results` 有 case-generate PASS、产物含网表/BOM/验收表且 sha256 64 位、验收表含该模型 PASS 行；每类失败都带非空 `nextAction`
 - 反例（同脚本内）：空需求 400 停 `intake`；未知供应商 400 `PROVIDER_UNKNOWN` 且无 `model_runs`；需求缺字段 400 停 `spec_extract`/`spec_check` 且零产物；跨用户/不存在任务 404；清空 key 的临时实例返回 409 `PROVIDER_NOT_CONFIGURED` 且无 `model_runs`、零产物
 - 浏览器实测（`docs/demo/ui-agent-run.jpg`）：登录 → 任务详情 → 点「运行 Agent」→ 5 条阶段 succeeded（1ms / 2058ms / 0ms / 40012ms / 18ms）、判定 PASS、16 / 14、总耗时 42102ms、验收表折叠项与产物表格均出现
 
 ### 10.6 交付物与回归
 
-- 演示视频 `docs/demo/demo.mp4`：十段真机冒烟、196 项断言（17+14+9+34+17+13+14+19+26+33）的原始输出按真实时间轴回放（434s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
+- 演示视频 `docs/demo/demo.mp4`：十段真机冒烟、196 项断言（17+14+9+34+17+13+14+19+26+33）的原始输出按真实时间轴回放（434s，1280×720），每段都有 `[exit] 0`、零 `"pass": false`（视频录制于 §10.8 的 `nextAction` 断言之前；`p6-agent.mjs` 现为 41 断言，重跑 `build-video.py` 总数为 204）；`p1-negative.mjs` 覆盖 §4 写明的 T1.1/T1.2/T1.3/T1.4/T1.5/T1.7 反例，`p5-provider-real.mjs` 覆盖真实厂商记录与端点不可达反例，`p6-agent.mjs` 覆盖 Agent 五阶段与五类反例。`demo.sh` 可一次复现，`build-video.py` 可重新执行并渲染（任一段非零即拒绝生成成功视频）
 - 前端「设计操作台」：抽取 → 生成 → 改值 / 新增 C4；服务端验收表包含 generate/revise/repair 评测、DRC 列与产物哈希
 - 三件套冒烟增加 Gerber ZIP 文件头与非空检查；网表/BOM/Gerber 各有步骤、工具调用和 sha256 证据
 - 真机踩坑：`openDocument` 偶发空 tabId 需有限重试；`pcb_PrimitivePolyline.getAll('', 11)` 会漏板框，必须全量读取后按 layer 11 过滤；多子部件位号相同，位置锁必须带 `primitiveId`
+
+### 10.8 失败归因与业务流程补全（本轮）
+
+- 失败归因可执行化：`nextActionFor(code, issues)` 是纯函数，把错误码映射为 `{ action, hint, fields? }`；`INVALID_BODY→FILL_PROMPT`、`PROVIDER_NOT_CONFIGURED→CONFIGURE_PROVIDER`、`PROVIDER_UNKNOWN→PICK_PROVIDER`、`SPEC_INCOMPLETE→FILL_SPEC_FIELDS`（带缺失字段名）、`SPEC_UNPARSEABLE→REWRITE_PROMPT`、`EDA_CLIENT_NOT_LOGGED_IN→LOGIN_EDA`、`GENERATE_BAD_RESPONSE→RETRY_GENERATE`、`TASK_NOT_FOUND→OPEN_TASK`、其余 `INSPECT_STAGE`。失败响应统一放在 `error.details.nextAction`，前端照实展示，不自己编文案
+- 归属校验提前到 `fail()` 内：跨用户/不存在任务过去直接抛给全局 errorHandler（只有一个 code），现在同样带 `nextAction`
+- 产物预览 `GET /api/tasks/:id/artifacts/:artifactId/preview`：先验归属再验哈希（不一致 409），非文本 415，按 BOM 解码（EDA 导出的 `bom.csv` 实测是 UTF-16LE 带 BOM，按 utf8 读会全是乱码），返回 `content/truncated/totalLines/delimiter`，上限 8000 字符
+- 前端：产物表新增「预览」（BOM 按服务端给的分隔符渲染成表格，网表/验收表按纯文本渲染）、工具栏「下载验收表」；任务列表新增「新建并运行 Agent」（建任务后带 `?autorun=1` 跳详情并自动开跑）
+- 浏览器实测：BOM 预览表头含 `Designator`、首行含 `BAT-2P`（[ui-artifact-preview.jpg](../../demo/ui-artifact-preview.jpg)）；新建并运行后 5 阶段全 succeeded、判定 PASS（[ui-agent-autorun.jpg](../../demo/ui-agent-autorun.jpg)）；缺字段反例展示「下一步：需求缺少必填电气参数…」+ 4 个字段标签 + `错误码：SPEC_INCOMPLETE · 动作：FILL_SPEC_FIELDS`（[ui-agent-nextaction.jpg](../../demo/ui-agent-nextaction.jpg)）
+- 回归：`npm --prefix server run typecheck`、`npm --prefix server run build`、`npm --prefix web run build` 均通过；`p6-agent.mjs` 41 项断言全 `pass: true`
 
 仍需外部输入的出口项：①其余 4 家的“每家一条可复现记录”，需配置 `OPENAI_/DEEPSEEK_/MOONSHOT_/ZHIPU_API_KEY` 后重跑 `p5-provider-real.mjs`（qwen 已产出真实记录，链路已验证）；②生成案例的人工 PCB 布局/布线产物，只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过。前者代码已就绪，后者属于既定人工范围。
 

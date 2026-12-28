@@ -39,7 +39,8 @@ agentRouter.post(
         error: {
           code: outcome.failure.code,
           message: outcome.failure.message,
-          details: outcome.failure.details,
+          // 结构化结果统一放 details：stages 说明卡在哪，nextAction 说明该改什么。
+          details: { ...outcome.failure.details, nextAction: outcome.failure.nextAction },
         },
       });
       return;

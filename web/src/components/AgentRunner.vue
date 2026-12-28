@@ -2,12 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import {
+  agentFailureOf,
   downloadArtifact,
   formatBytes,
   listArtifacts,
   listProviders,
   listSteps,
   runAgent,
+  type AgentFailureDetail,
   type AgentRunResult,
   type ArtifactRow,
   type ProviderStatus,
@@ -17,7 +19,7 @@ import { useAuthStore } from '@/stores/auth';
 
 // Agent 主流程面板：一句话需求 → 五个阶段 → 结果与验收表。
 // 进度不靠前端假造：每一步都来自 /tasks/:id/steps（recordStep 写库），失败也会显示卡在哪一阶段。
-const props = defineProps<{ taskId: string }>();
+const props = defineProps<{ taskId: string; autorun?: boolean }>();
 const emit = defineEmits<{ (event: 'done'): void }>();
 
 const auth = useAuthStore();
@@ -38,6 +40,8 @@ const liveSteps = ref<TaskStepRow[]>([]);
 const result = ref<AgentRunResult | null>(null);
 const artifacts = ref<ArtifactRow[]>([]);
 const failureText = ref('');
+// 失败不只给一句错误：服务端会带上 nextAction，前端照实展示"该改什么"，不自己编文案。
+const failure = ref<AgentFailureDetail | null>(null);
 
 let timer: number | undefined;
 
@@ -81,6 +85,7 @@ async function run(): Promise<void> {
   result.value = null;
   artifacts.value = [];
   failureText.value = '';
+  failure.value = null;
   running.value = true;
   timer = window.setInterval(() => void refreshSteps(baseline), 1200);
 
@@ -93,6 +98,7 @@ async function run(): Promise<void> {
     emit('done');
   } catch (error) {
     failureText.value = error instanceof Error ? error.message : String(error);
+    failure.value = agentFailureOf(error);
     ElMessage.error(failureText.value);
     emit('done');
   } finally {
@@ -111,7 +117,11 @@ async function download(artifact: ArtifactRow): Promise<void> {
   }
 }
 
-onMounted(() => void loadProviders());
+onMounted(async () => {
+  await loadProviders();
+  // 从任务列表"新建并运行 Agent"进来时自动开跑；没有已配置的供应商就停在原地等用户处理。
+  if (props.autorun && canRun.value) void run();
+});
 onBeforeUnmount(() => {
   if (timer !== undefined) window.clearInterval(timer);
 });
@@ -145,7 +155,20 @@ onBeforeUnmount(() => {
       </el-form-item>
     </el-form>
 
-    <el-alert v-if="failureText" :title="failureText" type="error" :closable="false" show-icon class="block" />
+    <el-alert v-if="failureText" :title="failureText" type="error" :closable="false" show-icon class="block">
+      <template v-if="failure" #default>
+        <div class="next-action">
+          <div>
+            <span class="label">下一步：</span>{{ failure.nextAction.hint }}
+          </div>
+          <div v-if="failure.nextAction.fields && failure.nextAction.fields.length > 0" class="fields">
+            <span class="label">缺少字段：</span>
+            <el-tag v-for="field in failure.nextAction.fields" :key="field" size="small" type="warning">{{ field }}</el-tag>
+          </div>
+          <div class="codes">错误码：{{ failure.code }} · 动作：{{ failure.nextAction.action }}</div>
+        </div>
+      </template>
+    </el-alert>
 
     <div v-if="liveSteps.length > 0" class="timeline">
       <el-timeline>
@@ -234,6 +257,29 @@ onBeforeUnmount(() => {
 
 .block {
   margin-top: 10px;
+}
+
+.next-action {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.next-action .label {
+  font-weight: 600;
+}
+
+.next-action .fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.next-action .codes {
+  color: var(--el-text-color-secondary);
 }
 
 .timeline {

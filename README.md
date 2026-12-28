@@ -76,6 +76,7 @@ npm run dev               # http://localhost:5173
 | POST | `/api/tasks/:id/generate` | 需求 → 原理图生成（case-generate） |
 | POST | `/api/tasks/:id/agent` | **Agent 主流程**：一句话需求 → 抽取 → 校验 → 生成 → 自检 → 验收表，五阶段全部留痕 |
 | GET | `/api/tasks/agent/stages` | Agent 阶段定义（顺序与中文名由服务端给出） |
+| GET | `/api/tasks/:id/artifacts/:artifactId/preview` | 产物文本预览（先验归属与哈希；按 BOM 解码；上限 8000 字符） |
 | POST | `/api/tasks/:id/spec` | 自然语言需求 → CircuitSpec（真实调用大模型，留痕 model_runs） |
 | POST | `/api/tasks/:id/revise` | 真机改版：定点改值 / 新增元件 / 矩形板框加宽 → 差分 → 约束 → ERC/DRC/netcheck |
 | POST | `/api/tasks/:id/repair` | 基于基线网表修复断线、错接与可凭 LCSC 料号还原的封装错配 |
@@ -87,7 +88,7 @@ npm run dev               # http://localhost:5173
 
 ```bash
 npm --prefix server run build
-node server/scripts/smoke/p6-agent.mjs       # Agent 主流程：五阶段 + 真机生成 + 五类反例（33 断言）
+node server/scripts/smoke/p6-agent.mjs       # Agent 主流程：五阶段 + 真机生成 + 五类反例 + 失败归因（41 断言）
 node server/scripts/smoke/p1-negative.mjs   # 负例：外键 / 状态机并发 / 异常留痕 / 路径穿越 / 越权
 node server/scripts/smoke/p1-evidence.mjs   # 三件套 + 证据留痕 + sha 篡改检测
 node server/scripts/smoke/p4-generate.mjs   # case-generate + ERC/netcheck + 验收表
@@ -103,7 +104,7 @@ node server/scripts/smoke/p5-provider-real.mjs  # 真实厂商矩阵：需至少
 
 演示视频与演示脚本：
 
-- [demo.mp4](docs/demo/demo.mp4)：十段真机执行的原始输出回放（433s，1280×720，196 项断言全部 `pass: true`，零失败行），`t=` 为每行真实产生的时间
+- [demo.mp4](docs/demo/demo.mp4)：十段真机执行的原始输出回放（433s，1280×720，196 项断言全部 `pass: true`，零失败行），`t=` 为每行真实产生的时间。该视频录制于补 `nextAction` 断言之前；`p6-agent.mjs` 现为 41 断言，重跑 `build-video.py` 的总断言数会变为 204
 - `bash docs/demo/demo.sh`：一次跑完同样的十段演示；任何失败都会中断（不跳过、不改写成通过）
 - `python3 docs/demo/build-video.py`：重新执行十段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
 
@@ -115,10 +116,15 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
                                                              +BOM+netcheck
 ```
 
-- 前端任务详情页「Agent 运行」卡片：输入需求 → 点「运行 Agent」→ 阶段时间线按真实耗时推进 → 结束后显示判定、器件/网络、ERC、网表检查、工程路径、产物（可下载）与验收表
+- 前端任务详情页「Agent 运行」卡片：输入需求 → 点「运行 Agent」→ 阶段时间线按真实耗时推进 → 结束后显示判定、器件/网络、ERC、网表检查、工程路径、产物（可下载/可预览）与验收表
 - 进度不是前端假造的：每个阶段都由服务端 `recordStep` 写入 `task_steps`，前端轮询 `/api/tasks/:id/steps` 渲染；失败会指出卡在哪一阶段并带错误码
+- 失败不只给一句错误：服务端在 `error.details.nextAction` 里给出 `{ action, hint, fields? }`，前端照实展示「下一步」与缺失字段（例如 `SPEC_INCOMPLETE` → `FILL_SPEC_FIELDS` + `inputVoltage`/`chargeCurrentMa` 等），映射是纯函数 `nextActionFor`，不靠前端猜
+- 产物可预览：`GET /api/tasks/:id/artifacts/:artifactId/preview` 先验归属再验哈希（不一致 409），非文本 415；`bom.csv` 实测是 UTF-16LE 带 BOM，服务端按 BOM 解码后按制表符交给前端渲染表格
+- 任务列表可「新建并运行 Agent」：建任务后带 `?autorun=1` 进入详情页并自动开跑，省掉「再点一次运行」
 - 任务状态机随之推进：`pending → running → succeeded / failed`；只有自检真正通过才记 `succeeded`
 - 缺字段（如"做个充电板，带灯"）会停在 `spec_check` 且不生成任何产物；无密钥会停在 `intake` 并返回 409
+
+实测截图：[ui-agent-run.jpg](docs/demo/ui-agent-run.jpg)（阶段时间线与判定）、[ui-artifact-preview.jpg](docs/demo/ui-artifact-preview.jpg)（BOM 预览表格）、[ui-agent-autorun.jpg](docs/demo/ui-agent-autorun.jpg)（新建并自动运行）、[ui-agent-nextaction.jpg](docs/demo/ui-agent-nextaction.jpg)（失败归因与缺失字段）。
 
 ## 四、当前状态
 
@@ -132,7 +138,7 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
 - ✅ P5 模型接入：5 家 OpenAI 兼容供应商；`/spec` 与矩阵都真实调用模型并写 `model_runs`，矩阵只有在抽取结果与需求一致后才生成，杜绝“贴供应商标签的假通过”
 - ✅ 真实厂商记录（qwen / 阿里云百炼 DashScope）：`qwen-plus` 真实调用 252 prompt + 78 completion tokens、时延 2033ms，矩阵 `PASS`，产物与验收表可核对；其余 4 家因无密钥如实 `skipped`
 - ✅ **Agent 主流程（`POST /api/tasks/:id/agent`）**：一句话需求 → 五阶段（intake / spec_extract / spec_check / generate_sch / report）→ 判定与验收表；每阶段写 `task_steps`，任务状态机 `pending → running → succeeded/failed`
-- ✅ 前端「Agent 运行」卡片：实时阶段时间线（轮询真实证据）+ 判定/器件网络/ERC/网表检查/工程路径 + 产物下载 + 验收表；单步操作收纳进「手工微调（可选）」折叠区
+- ✅ 前端「Agent 运行」卡片：实时阶段时间线（轮询真实证据）+ 判定/器件网络/ERC/网表检查/工程路径 + 产物下载与预览 + 验收表下载；失败时展示服务端 `nextAction`（动作码 + 中文指引 + 缺失字段）；单步操作收纳进「手工微调（可选）」折叠区
 - ✅ 演示材料：十段真机演示脚本与原始输出回放视频（含 P1 负例段、真实厂商段与 Agent 流程段）+ UI 实测截图
 - ⏳ PCB 布局/布线由人工完成；其余 4 家厂商待 API Key；LangGraph 编排与生产部署未接入
 
@@ -140,8 +146,8 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
 
 | 案例 | 输入 | 判定依据 | 状态 |
 |---|---|---|---|
-| **Agent 主流程** | 一句话需求（含任务标题作为项目名来源） | 五阶段顺序固定且全 succeeded；`qwen-plus` 真实调用（token/时延入 `model_runs`）；16 器件 / 14 网络；ERC 与网表检查通过；产物含网表/BOM/验收表并带 sha256；任务状态 `succeeded`；UI 实测 PASS | ✅ 通过（33 断言 + 浏览器实测） |
-| Agent 反例 | 空需求 / 未知供应商 / 需求缺字段 / 跨用户 / 无密钥 | 空需求 400 停在 `intake`；未知供应商 400 `PROVIDER_UNKNOWN` 且无 `model_runs`；缺字段 400 停在 `spec_extract`/`spec_check` 且零产物；跨用户与不存在任务 404；无密钥 409 `PROVIDER_NOT_CONFIGURED`、无 `model_runs`、零产物 | ✅ 通过 |
+| **Agent 主流程** | 一句话需求（含任务标题作为项目名来源） | 五阶段顺序固定且全 succeeded；`qwen-plus` 真实调用（token/时延入 `model_runs`）；16 器件 / 14 网络；ERC 与网表检查通过；产物含网表/BOM/验收表并带 sha256；任务状态 `succeeded`；产物可预览；UI 实测 PASS | ✅ 通过（41 断言 + 浏览器实测） |
+| Agent 反例 | 空需求 / 未知供应商 / 需求缺字段 / 跨用户 / 无密钥 | 空需求 400 停在 `intake`；未知供应商 400 `PROVIDER_UNKNOWN` 且无 `model_runs`；缺字段 400 停在 `spec_extract`/`spec_check` 且零产物；跨用户与不存在任务 404；无密钥 409 `PROVIDER_NOT_CONFIGURED`、无 `model_runs`、零产物；以上失败均带非空 `nextAction` 且指向正确动作（实测见 [ui-agent-nextaction.jpg](docs/demo/ui-agent-nextaction.jpg)） | ✅ 通过 |
 | P1 负例 | 外键不存在 / 越权状态迁移 / 并发 finish / 未知操作 / 越界路径 / 跨用户 / 非法 id | 外键 23503；`pending→succeeded` 与 `succeeded→running` 均 409；并发仅一次成功；未知操作留 `ok=false` + `EDA_OPERATION_UNKNOWN`；失败步骤 `status=failed`；越界路径 400 `ARTIFACT_PATH_INVALID`；跨用户 404；缺凭证 401 | ✅ 通过（17 断言） |
 | 三件套与证据链 | 官方示例工程导出网表 / BOM / Gerber | 三个步骤与工具调用全部留痕；Gerber 非空且有 ZIP 文件头；下载哈希一致；篡改返回 409，恢复后重新可读 | ✅ 通过 |
 | case-generate | “锂电池 Type-C 充电 + 555 呼吸灯” | 16 器件 / 14 网络；ERC 0 error 0 warning；网表检查 0 error；网表与 BOM 记录 sha256 | ✅ 通过（PCB 布局人工） |
