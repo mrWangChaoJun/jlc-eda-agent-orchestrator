@@ -139,12 +139,12 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
 - ✅ P2 校验与修复：`format validate`、ERC、PCB DRC、网表检查；基于基线网表定点修复断线、错接及封装错配，修复后必须基线零差异
 - ✅ P3 增量改版：封装 / 关键网络 / 元件位置 / 铜层数 / 矩形板框约束；R1 改值、新增 C4、板框加宽 5mm 均有真机写入与反例
 - ✅ P4 case-generate：Type-C + TP4056 充电 + NE555 呼吸灯，16 器件 / 14 网络，ERC 0 error、网表检查 0 error，自动产出网表、BOM、Gerber 与验收表；工程路径可直接接 `/revise` 与 `/repair`；Gerber 为空板制造文件，布局/布线仍由人工完成（验收表如实标注，不宣称 PCB 已设计）
-- ✅ P5 模型接入：5 家 OpenAI 兼容供应商；`/spec` 与矩阵都真实调用模型并写 `model_runs`，矩阵只有在抽取结果与需求一致后才生成，杜绝“贴供应商标签的假通过”
-- ✅ 真实厂商记录（qwen / 阿里云百炼 DashScope）：`qwen-plus` 真实调用 252 prompt + 78 completion tokens、时延 2033ms，矩阵 `PASS`，产物与验收表可核对；其余 4 家因无密钥如实 `skipped`
+- ✅ P5 模型接入：5 家 OpenAI 兼容适配器；`/spec` 与矩阵都真实调用模型并写 `model_runs`，矩阵只有在抽取结果与需求一致后才生成，杜绝“贴供应商标签的假通过”
+- ✅ **P5 出口（按 2026-12-28 用户指示收敛为「先对接 1 家」）**：真实厂商记录（qwen / 阿里云百炼 DashScope）——`qwen-plus` 真实调用 252 prompt + 78 completion tokens、时延 2033ms，矩阵 `PASS`，产物与验收表可核对；其余 4 家为可选扩展，无密钥时如实 `skipped`，不阻塞交付
 - ✅ **Agent 主流程（`POST /api/tasks/:id/agent`）**：一句话需求 → 五阶段（intake / spec_extract / spec_check / generate_sch / report）→ 判定与验收表；每阶段写 `task_steps`，任务状态机 `pending → running → succeeded/failed`
 - ✅ 前端「Agent 运行」卡片：实时阶段时间线（轮询真实证据）+ 判定/器件网络/ERC/网表检查/工程路径 + 产物下载与预览 + 验收表下载；失败时展示服务端 `nextAction`（动作码 + 中文指引 + 缺失字段）；单步操作收纳进「手工微调（可选）」折叠区
 - ✅ 演示材料：十二段真机演示脚本与原始输出回放视频（含迁移基线段、P1 负例段、格式校验反例段、真实厂商段与 Agent 流程段）+ UI 实测截图
-- ⏳ PCB 布局/布线由人工完成；其余 4 家厂商待 API Key；LangGraph 编排与生产部署未接入
+- ⏳ PCB 布局/布线由人工完成；其余 4 家厂商为可选扩展（不阻塞 P5 出口）；LangGraph 编排与生产部署未接入
 
 ## 五、目标验收表（2026-12-27 实测）
 
@@ -171,7 +171,7 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
 
 1. **PCB 布局与布线**：按既定决策由人工完成。生成链路会为新建工程导出**空板 Gerber**（三件套齐全，验收表标注「Gerber 已导出（布局人工）」），本仓库也能读取/修改矩形板框、跑 DRC 并导出已有 PCB 的 Gerber，但不自动布局布线。
 2. **修复范围**：只自动修复基线已有元件的引脚网络差异，以及可凭 LCSC 料号还原的封装错配；元件整体增删、非矩形板框和任意人工拓扑变更不做猜测性修复。
-3. **真实模型跑批记录**：5 家适配器与真实调用矩阵已实现；**qwen（阿里云百炼 DashScope）已产出真实记录**（`qwen-plus`，见验收表）。其余 4 家（openai / deepseek / moonshot / zhipu）本机无密钥，仍如实 `skipped`；配置对应 key 后跑 `node server/scripts/smoke/p5-provider-real.mjs` 即可补齐。
+3. **真实模型跑批记录（P5 出口已收敛为 1 家）**：5 家适配器与真实调用矩阵已实现；**qwen（阿里云百炼 DashScope）已产出真实记录并通过矩阵**（`qwen-plus`，见验收表），满足"先对接 1 家"的出口判据。其余 4 家（openai / deepseek / moonshot / zhipu）本机无密钥，如实 `skipped`，属可选扩展；配置 key 后跑 `node server/scripts/smoke/p5-provider-real.mjs` 即可补齐各自记录。
 4. **LangGraph 编排与生产部署**：未接入；当前是确定性服务端 Agent 编排（五阶段 + 状态机 + 逐步留痕）+ 真实模型需求抽取，证据留痕、状态机和产物哈希可复用。
 5. **演示视频性质**：`docs/demo/demo.mp4` 是十二段真机冒烟原始输出按真实时间轴的回放，不是屏幕录制、无旁白；`bash docs/demo/demo.sh` 可现场复现（第 11、12 段需要至少一家真实厂商密钥）。前端 UI 另有实测截图 `docs/demo/ui-agent-run.jpg`。
 
@@ -181,4 +181,4 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
 2. Agent 服务形态：LangGraph 官方云 / 自有云主机自托管
 3. 生产 Postgres 连接串与账号权限
 4. `LANGSMITH_API_KEY`、`LANGGRAPH_CLOUD_LICENSE_KEY`（若走自托管生产）
-5. 其余厂商模型 API Key（openai / deepseek / moonshot / zhipu，用于补齐各自一条真实记录）
+5. 其余厂商模型 API Key（openai / deepseek / moonshot / zhipu）——可选扩展，用于追加各自一条真实记录，不阻塞当前交付

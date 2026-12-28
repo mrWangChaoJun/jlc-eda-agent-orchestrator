@@ -1,6 +1,6 @@
 # 实施计划：从一句话到可制造工程的 EDA 设计 Agent
 
-- 状态：实施中（P0–P5 计划内可执行项已落地；qwen 真实厂商记录已产出；Agent 主流程与前端业务流程已打通，其余 4 家待 API Key）
+- 状态：P5 出口按用户指示收敛为「至少 1 家厂商真实记录」，该判据已由 qwen 满足；P0–P5 全部条目落地并有可复跑证据；其余 4 家仅缺 API Key，不阻塞交付
 - 日期：2026-12-27
 - 对应设计：[2026-12-27-eda-design-agent-design.md](../specs/2026-12-27-eda-design-agent-design.md)
 - 已确认前置决策：①**沿用现有仓库**（不新建、不迁移）；②`case-generate` 只承诺"锂电池 Type-C + 555 呼吸灯"；③PCB 布局允许人工拖拽后由 Agent 续做
@@ -18,7 +18,7 @@
 | P2 校验内核 | 对任意工程产出体检报告 | `case-repair` 的"检出"部分可自动跑 |
 | P3 增量改版 | 定点修改且锁定项零破坏 | `case-revise` 通过 |
 | P4 端到端生成 | 一句话到三件套 | `case-generate` 通过 |
-| P5 矩阵与交付 | 多模型记录 + 验收表 + 视频 | 赛事交付物齐全 |
+| P5 矩阵与交付 | 1 家真实厂商记录（先对接 1 家）+ 验收表 + 视频 | 赛事交付物齐全 |
 
 ## 3. 阶段 0：仓库合规（就地）
 
@@ -161,8 +161,8 @@
 ### P5 矩阵与交付
 
 - 入口：P4 通过
-- 内容：Provider 适配（首发 OpenAI 兼容，扩到 3–5 家）、同一用例矩阵跑批、验收表定稿、演示视频、README 定稿
-- 出口判据：每家厂商一条可复现记录；演示视频展示真实输入与可核验结果
+- 内容：Provider 适配（首发 OpenAI 兼容，首期**先对接 1 家**并跑通全链路）、同一用例矩阵跑批、验收表定稿、演示视频、README 定稿
+- 出口判据（2026-12-28 按用户指示收敛）：**至少 1 家厂商有一条可复现真实记录**（qwen / 阿里云百炼 DashScope 已产出）+ 演示视频展示真实输入与可核验结果；其余厂商保持适配器与 `skipped` 如实状态，待有密钥时用同一条命令补齐
 
 ## 6. 全局验证纪律
 
@@ -243,7 +243,7 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 - **真实厂商记录（qwen / 阿里云百炼 DashScope）**：`p5-provider-real.mjs` 26 项断言全通过；`qwen-plus` 真实调用 prompt 252 / completion 78 tokens、时延 2033ms，矩阵 `PASS`（任务耗时 39.3s），产物网表/BOM 带 sha256，验收表出现该厂商 PASS 行
 - 反例（同脚本内）：把 deepseek 配成"有 key 但 base url 指向死端口"，矩阵必须 `failed` 且原因 `fetch failed`，不得 skipped、不得 PASS、无产物、无伪造 token 用量
 - 本地桩验证 `p5-provider-stub.mjs`：19 项断言覆盖 `/spec`、矩阵需求不一致反例、真实 HTTP 调用、真机生成、独立 `model_runs` 与验收表；不代表任何真实厂商。为避免本机真实密钥让"其余 skipped"断言偶发失败，桩测试在子进程里显式清空其他厂商 key
-- 未完成：其余 4 家（openai / deepseek / moonshot / zhipu）仍无密钥，如实 skipped；配置对应 key 后重跑 `p5-provider-real.mjs` 即可各补一条真实记录
+- 未完成（2026-12-28 已收敛为可选扩展）：其余 4 家（openai / deepseek / moonshot / zhipu）无密钥，如实 skipped；配置对应 key 后重跑 `p5-provider-real.mjs` 即可各补一条真实记录。P5 出口判据已按用户指示改为"至少 1 家"，不再要求每家一条
 
 ### 10.5 case-repair 自动修复
 
@@ -309,5 +309,12 @@ P3 的板框与位置锁定最初被误记为 skipped；后续通过本机 `doc 
 - 实测输出行：`| case-generate | qwen | qwen-plus | PASS | 16 | 14 | 0 | - | 0 | 未生成（人工） | 27 | \`node server/scripts/smoke/p4-generate.mjs\` |`（该行来自历史任务，故 PCB 列仍是旧值；新任务会显示「Gerber 已导出（布局人工）」）
 - README §五 验收表同步补「复现命令」列，并把每个用例对应到可执行脚本；断言数未变（p4 20、p6 42，总 245），故演示视频无需重渲染
 
-仍需外部输入的出口项：①其余 4 家的“每家一条可复现记录”，需配置 `OPENAI_/DEEPSEEK_/MOONSHOT_/ZHIPU_API_KEY` 后重跑 `p5-provider-real.mjs`（qwen 已产出真实记录，链路已验证）；②生成案例的人工 PCB 布局/布线产物，只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过。前者代码已就绪，后者属于既定人工范围。
+### 10.13 P5 出口收敛为「先对接 1 家」（2026-12-28，用户指示）
+
+- 变更：P5 出口判据由"每家厂商一条可复现记录"改为"**至少 1 家厂商有一条可复现真实记录** + 视频展示真实输入与可核验结果"
+- 依据：`node server/scripts/smoke/p5-provider-real.mjs` 26 项断言全通过——qwen（阿里云百炼 DashScope）`qwen-plus` 真实调用并写 `model_runs`（252 prompt / 78 completion tokens、2033ms），矩阵 `PASS`，验收表出现该厂商 `case-generate` + `qwen` + `qwen-plus` = PASS 行；openai / deepseek / moonshot / zhipu 因无密钥如实 `skipped`（已在全局环境变量、shell 启动文件、`~/Desktop/**/.env*` 三处确认无 key）
+- 纪律不变：其余 4 家不伪造记录，保持 `skipped`；配置任一 key 后同一条命令即可追加真实记录
+- 该变更只影响 P5 出口口径，P0–P4 的判据与证据不变
+
+仍需外部输入的出口项：①生成案例的人工 PCB 布局/布线产物——只有该产物完成且 DRC 为零时，才能宣称 case-revise 整案的 ERC/DRC 全通过（既定人工范围）；②其余 4 家厂商记录为可选扩展，需要对应 API Key，不阻塞当前交付。
 
