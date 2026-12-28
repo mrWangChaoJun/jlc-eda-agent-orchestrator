@@ -132,9 +132,10 @@ try {
 
   const arts = await db.select().from(artifacts).where(eq(artifacts.taskId, task.id));
   const kinds = arts.map((row) => row.kind);
-  check('产物包含网表 / BOM / 验收表', ['export_netlist', 'export_bom', 'acceptance_report'].every((kind) => kinds.includes(kind)), kinds);
+  check('产物包含网表 / BOM / Gerber / 验收表', ['export_netlist', 'export_bom', 'export_gerber', 'acceptance_report'].every((kind) => kinds.includes(kind)), kinds);
   check('产物 sha256 均为 64 位', arts.every((row) => /^[0-9a-f]{64}$/.test(row.sha256)), arts.map((row) => row.sha256.slice(0, 8)));
   check('验收表含该模型的 PASS 行', String(data?.acceptance?.markdown ?? '').includes('| case-generate | qwen | qwen-plus | PASS |'), String(data?.acceptance?.markdown ?? '').slice(0, 200));
+  check('验收表如实标注 Gerber 已导出、布局人工', String(data?.acceptance?.markdown ?? '').includes('Gerber 已导出（布局人工）'), null);
 
   // 3) 反例：空需求 → 400，且 intake 阶段如实失败
   const blankTask = await createTask({ userId, title: `Agent 空需求-${stamp}` });

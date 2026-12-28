@@ -105,7 +105,7 @@ node server/scripts/smoke/p5-provider-real.mjs  # 真实厂商矩阵：需至少
 
 演示视频与演示脚本：
 
-- [demo.mp4](docs/demo/demo.mp4)：十一段真机执行的原始输出回放（435s，1280×720，221 项断言全部 `pass: true`，十一段均 `[exit] 0`、零失败行），`t=` 为每行真实产生的时间。视频由 `python3 docs/demo/build-video.py` 重新执行全部脚本后渲染，不是屏幕录制
+- [demo.mp4](docs/demo/demo.mp4)：十一段真机执行的原始输出回放（470s，1280×720，227 项断言全部 `pass: true`，十一段均 `[exit] 0`、零失败行），`t=` 为每行真实产生的时间。视频由 `python3 docs/demo/build-video.py` 重新执行全部脚本后渲染，不是屏幕录制
 - `bash docs/demo/demo.sh`：一次跑完同样的十一段演示；任何失败都会中断（不跳过、不改写成通过）
 - `python3 docs/demo/build-video.py`：重新执行十一段回归并生成视频（需要 Pillow + ffmpeg；任一段非零即不生成成功视频）
 
@@ -135,7 +135,7 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
 - ✅ P1 观测层：8 张证据表、任务状态机（并发安全）、`recordStep` 步骤留痕、工具调用留痕、证据 API、时间线 UI、产物下载与预览（哈希复查）、任务详情接口带步骤摘要
 - ✅ P2 校验与修复：`format validate`、ERC、PCB DRC、网表检查；基于基线网表定点修复断线、错接及封装错配，修复后必须基线零差异
 - ✅ P3 增量改版：封装 / 关键网络 / 元件位置 / 铜层数 / 矩形板框约束；R1 改值、新增 C4、板框加宽 5mm 均有真机写入与反例
-- ✅ P4 case-generate：Type-C + TP4056 充电 + NE555 呼吸灯，16 器件 / 14 网络，ERC 0 error、网表检查 0 error，自动产出网表、BOM 与验收表；工程路径可直接接 `/revise` 与 `/repair`
+- ✅ P4 case-generate：Type-C + TP4056 充电 + NE555 呼吸灯，16 器件 / 14 网络，ERC 0 error、网表检查 0 error，自动产出网表、BOM、Gerber 与验收表；工程路径可直接接 `/revise` 与 `/repair`；Gerber 为空板制造文件，布局/布线仍由人工完成（验收表如实标注，不宣称 PCB 已设计）
 - ✅ P5 模型接入：5 家 OpenAI 兼容供应商；`/spec` 与矩阵都真实调用模型并写 `model_runs`，矩阵只有在抽取结果与需求一致后才生成，杜绝“贴供应商标签的假通过”
 - ✅ 真实厂商记录（qwen / 阿里云百炼 DashScope）：`qwen-plus` 真实调用 252 prompt + 78 completion tokens、时延 2033ms，矩阵 `PASS`，产物与验收表可核对；其余 4 家因无密钥如实 `skipped`
 - ✅ **Agent 主流程（`POST /api/tasks/:id/agent`）**：一句话需求 → 五阶段（intake / spec_extract / spec_check / generate_sch / report）→ 判定与验收表；每阶段写 `task_steps`，任务状态机 `pending → running → succeeded/failed`
@@ -152,7 +152,7 @@ Agent 业务流程（前端，实测截图见 [ui-agent-run.jpg](docs/demo/ui-ag
 | P1 负例 | 外键不存在 / 越权状态迁移 / 并发 finish / 未知操作 / 越界路径 / 跨用户 / 非法 id | 外键 23503；`pending→succeeded` 与 `succeeded→running` 均 409；并发仅一次成功；未知操作留 `ok=false` + `EDA_OPERATION_UNKNOWN`；失败步骤 `status=failed`；越界路径 400 `ARTIFACT_PATH_INVALID`；跨用户 404；缺凭证 401 | ✅ 通过（17 断言） |
 | P2 格式校验反例 | 删掉真实 `.esch2` 中间一行 | 有效文件 `format.ok=true` 且 0 error；写坏后 `format.ok=false`、`errorCount>0`、逐条 `problems`；两次报告各登记一份 `check_report` 且 sha256 不同；缺 `sourceFile` 记 `skipped`；文件不存在 400 `SOURCE_FILE_NOT_FOUND`；HTTP 接口同样判 false | ✅ 通过（14 断言） |
 | 三件套与证据链 | 官方示例工程导出网表 / BOM / Gerber | 三个步骤与工具调用全部留痕；Gerber 非空且有 ZIP 文件头；下载哈希一致；篡改返回 409，恢复后重新可读 | ✅ 通过 |
-| case-generate | “锂电池 Type-C 充电 + 555 呼吸灯” | 16 器件 / 14 网络；ERC 0 error 0 warning；网表检查 0 error；网表与 BOM 记录 sha256 | ✅ 通过（PCB 布局人工） |
+| case-generate | “锂电池 Type-C 充电 + 555 呼吸灯” | 16 器件 / 14 网络；ERC 0 error 0 warning；网表检查 0 error；三件套齐全（网表 / BOM / Gerber，Gerber 为合法 ZIP 且带 sha256）；验收表标注「Gerber 已导出（布局人工）」 | ✅ 通过（布局/布线人工） |
 | case-generate 反例 | 需求缺字段 / 充电电流 0 / 跨用户读取 | 400 `SPEC_INCOMPLETE` + 逐项 issues；超范围 400；跨用户 404 | ✅ 通过 |
 | case-revise：改值 | R1 从 1.2k 改 1.5k | 38 项约束全部实际复核；网表 `changeCount=0`；移动 R1 会报位置冲突，恢复后通过 | ✅ 通过 |
 | case-revise：新增去耦电容 | C4 100nF 接 BAT+ / GND | 差异恰好为新增 C4 及两个预期网络成员；无其它元件、封装或引脚变化；ERC/netcheck 通过；重复位号被拒 | ✅ 通过 |

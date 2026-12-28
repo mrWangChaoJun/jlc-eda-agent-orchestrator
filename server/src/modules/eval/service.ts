@@ -55,7 +55,7 @@ export async function buildAcceptanceReport(userId: string, taskId: string): Pro
       const details = (row.details ?? {}) as Record<string, unknown>;
       const caseRow = cases.find((c) => c.id === row.caseId);
       lines.push(
-        `| ${caseRow?.slug ?? row.caseId} | ${row.provider} | ${row.model} | ${row.passed ? 'PASS' : 'FAIL'} | ${String(details.components ?? '-')} | ${String(details.netCount ?? '-')} | ${String(details.ercErrorCount ?? '-')} | ${String(details.drcErrorCount ?? '-')} | ${String(details.netcheckErrorCount ?? '-')} | ${details.generatesPcb === true ? '已生成' : '未生成（人工）'} |`,
+        `| ${caseRow?.slug ?? row.caseId} | ${row.provider} | ${row.model} | ${row.passed ? 'PASS' : 'FAIL'} | ${String(details.components ?? '-')} | ${String(details.netCount ?? '-')} | ${String(details.ercErrorCount ?? '-')} | ${String(details.drcErrorCount ?? '-')} | ${String(details.netcheckErrorCount ?? '-')} | ${details.generatesPcb === true ? '已生成' : details.gerberExported === true ? 'Gerber 已导出（布局人工）' : '未生成（人工）'} |`,
       );
     }
   }

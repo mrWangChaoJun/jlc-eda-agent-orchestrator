@@ -5,8 +5,7 @@
 //
 // 前置：npm --prefix server run build；本地 Postgres 可用；嘉立创 EDA 客户端已登录（器件库检索依赖登录态）。
 
-import { readFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,6 +25,7 @@ const { register } = await import(join(dist, 'modules/auth/service.js'));
 const { createTask } = await import(join(dist, 'modules/tasks/service.js'));
 const { runGeneration } = await import(join(dist, 'modules/generate/service.js'));
 const { buildAcceptanceReport } = await import(join(dist, 'modules/eval/service.js'));
+const { resolveArtifactFile } = await import(join(dist, 'modules/artifacts/service.js'));
 
 const spec = {
   name: '锂电池 Type-C 充电 + 555 呼吸灯',
@@ -57,9 +57,24 @@ try {
   check('产出网表与 BOM', summary.artifacts.length >= 2, summary.artifacts.map((a) => a.kind));
   check('整体判定通过', summary.passed === true, summary.passed);
 
+  // 三件套（计划 P4「一句话到三件套」）：Gerber 必须真实导出，且是合法 ZIP
+  const kinds = summary.artifacts.map((a) => a.kind);
+  check('三件套齐全（网表 / BOM / Gerber）', ['export_netlist', 'export_bom', 'export_gerber'].every((kind) => kinds.includes(kind)), kinds);
+  const gerberRow = summary.artifacts.find((a) => a.kind === 'export_gerber')?.row;
+  const gerberFile = gerberRow ? await resolveArtifactFile(userId, task.id, gerberRow.id) : null;
+  const gerberBytes = gerberFile ? await readFile(gerberFile.absolutePath) : null;
+  check(
+    'Gerber 是合法 ZIP 且非空',
+    Boolean(gerberBytes) && gerberBytes.length > 4 && gerberBytes[0] === 0x50 && gerberBytes[1] === 0x4b,
+    { size: gerberBytes?.length ?? null, magic: gerberBytes ? gerberBytes.subarray(0, 2).toString('ascii') : null },
+  );
+  check('Gerber 登记了 64 位 sha256', /^[0-9a-f]{64}$/.test(gerberRow?.sha256 ?? ''), gerberRow?.sha256?.slice(0, 8));
+
   const acceptance = await buildAcceptanceReport(userId, task.id);
   check('验收表含 PASS', acceptance.markdown.includes('PASS'), null);
   check('验收表含产物哈希', /`[0-9a-f]{8}`/.test(acceptance.markdown), null);
+  check('验收表如实标注 Gerber 已导出、布局人工', acceptance.markdown.includes('Gerber 已导出（布局人工）'), null);
+  check('验收表未谎称 PCB 已生成', !/\| 已生成 \|/.test(acceptance.markdown), null);
 
   console.log(
     JSON.stringify(

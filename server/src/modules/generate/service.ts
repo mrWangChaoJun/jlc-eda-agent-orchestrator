@@ -104,6 +104,16 @@ export async function runGeneration(
     );
     if (bom.artifactRow) artifacts.push({ kind: 'export_bom', row: bom.artifactRow });
 
+    // 三件套的第三件：Gerber。工程新建时自带一页空白 PCB，因此可以导出制造文件；
+    // 布局/布线仍由人工完成（既定决策），这里不会伪造成"PCB 已设计好"。
+    const gerber = await runTaskOperation({ taskId }, { sessionId: session.sessionId, operation: 'export_gerber' }).catch(
+      (error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new AppError(502, `生成工程已创建，但导出 Gerber 失败：${message}`, 'GENERATE_GERBER_FAILED');
+      },
+    );
+    if (gerber.artifactRow) artifacts.push({ kind: 'export_gerber', row: gerber.artifactRow });
+
     let netcheck: CheckSection | null = null;
     if (netlist.artifactRow) {
       const checkRun = await runCheckReport(userId, {
@@ -115,7 +125,7 @@ export async function runGeneration(
       // check_report 已在 runCheckReport 内部登记为产物，这里不重复登记。
     }
 
-    // 不做 PCB 布局，因此没有 DRC 与 Gerber；留 null 而不是伪造"通过"。
+    // 不做 PCB 布局，因此没有 DRC；Gerber 只是空板制造文件，不能据此宣称布线完成。
     const drc: CheckSection | null = null;
 
     const passed = erc.ok && (netcheck?.ok ?? false);
@@ -136,6 +146,8 @@ export async function runGeneration(
         netcheckOk: netcheck?.ok ?? null,
         netcheckErrorCount: netcheck?.detail?.errorCount ?? null,
         generatesPcb: false,
+        // Gerber 已导出，但布局/布线仍为人工，验收表据此分开表述。
+        gerberExported: Boolean(gerber.artifactRow),
       },
     });
 
